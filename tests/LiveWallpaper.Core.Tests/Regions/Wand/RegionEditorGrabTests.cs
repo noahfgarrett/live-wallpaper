@@ -205,25 +205,65 @@ public sealed class RegionEditorGrabTests
     }
 
     [Fact]
-    public void AddGrabTouchingSeveralRegions_ChangesOnlyTheReceiver()
+    public void AddGrabTouchingSeveralRegions_EachPieceJoinsTheRegionItTouches()
     {
         var a = Square(0.1, 0.1, 0.3, 0.3);
         var b = Square(0.6, 0.1, 0.8, 0.3);
         var editor = Editor(RegionEditMode.Free, a, b);
         Select(editor, new(0.2, 0.2));
+        var before = editor.State;
 
-        // One disc on A's right edge, one inside B, one on empty ground.
-        var grab = Union(Disc(0.33 * Px, 0.2 * Px, 20), Disc(0.7 * Px, 0.2 * Px, 20), Disc(256, 400, 20));
-        editor.ApplyGrab(Add(grab, AtPx(0.33 * Px, 0.2 * Px)));
+        // One disc on A's right edge (where the click was), one on B's right edge, one on empty ground.
+        var grab = Union(Disc(0.33 * Px, 0.2 * Px, 20), Disc(0.82 * Px, 0.2 * Px, 20), Disc(256, 400, 20));
+        var outcome = editor.ApplyGrab(Add(grab, AtPx(0.33 * Px, 0.2 * Px)));
 
-        // A grows, B stays, the disc inside B is dropped and the one on empty ground becomes a region.
+        // A and B both grow, B keeping its corners; the disc on empty ground becomes a region; A stays selected.
+        Assert.Equal(new GrabOutcome.Applied(WasFullySimplified: false, HitRegionLimit: false), outcome);
         Assert.Equal(3, editor.State.Regions.Count);
         Assert.True(BoundsPx(editor.State.Regions[0]).Right > (0.33 * Px) + 15);
-        Assert.Equal(b, editor.State.Regions[1]);
+        Assert.True(BoundsPx(editor.State.Regions[1]).Right > (0.82 * Px) + 15);
+        AssertKeptInCyclicOrder(editor.State.Regions[1].Points, b.Points);
         var added = BoundsPx(editor.State.Regions[2]);
         Assert.InRange((added.Left + added.Right) / 2, 254, 258);
         Assert.InRange((added.Top + added.Bottom) / 2, 398, 402);
         Assert.Equal(0, editor.SelectedRegion);
+        // One undo step for all of it.
+        editor.Undo();
+        Assert.Equal(before, editor.State);
+    }
+
+    [Fact]
+    public void AnExtraPieceJustShortOfARegion_JoinsIt()
+    {
+        var a = Square(0.1, 0.1, 0.3, 0.3);
+        var b = Square(0.6, 0.1, 0.8, 0.3, RegionFlow);
+        var editor = Editor(RegionEditMode.Flow, a, b);
+
+        // The second disc ends 2 px short of B's right edge (x 409.6), within twice the closing radius.
+        var grab = Union(Disc(0.33 * Px, 0.2 * Px, 20), Disc(409.6 + 2 + 20, 0.2 * Px, 20));
+        editor.ApplyGrab(Add(grab, new(0.2, 0.2)));
+
+        Assert.Equal(2, editor.State.Regions.Count);
+        Assert.True(BoundsPx(editor.State.Regions[1]).Right > 409.6 + 35, $"B reaches only {BoundsPx(editor.State.Regions[1]).Right}.");
+        Assert.Equal(RegionFlow, editor.State.Regions[1].Flow);
+    }
+
+    [Fact]
+    public void AnExtraPieceTouchingTwoRegions_JoinsTheTopmost()
+    {
+        var a = Square(0.1, 0.1, 0.3, 0.3);
+        var lower = Square(0.5, 0.5, 0.7, 0.7);
+        var upper = Square(0.6, 0.6, 0.8, 0.8);
+        var editor = Editor(RegionEditMode.Free, a, lower, upper);
+
+        // The second disc sits where the two overlapping squares' right and bottom edges cross.
+        var grab = Union(Disc(0.33 * Px, 0.2 * Px, 20), Disc(0.7 * Px, 0.6 * Px, 20));
+        editor.ApplyGrab(Add(grab, new(0.2, 0.2)));
+
+        Assert.Equal(3, editor.State.Regions.Count);
+        Assert.Equal(lower, editor.State.Regions[1]);
+        Assert.NotEqual(upper, editor.State.Regions[2]);
+        Assert.True(BoundsPx(editor.State.Regions[2]).Top < (0.6 * Px) - 15);
     }
 
     [Fact]

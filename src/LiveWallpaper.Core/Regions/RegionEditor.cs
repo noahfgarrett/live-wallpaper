@@ -307,8 +307,9 @@ public sealed class RegionEditor
     /// Applies a completed wand click or stroke as one undo step. An adding grab goes, in order: with
     /// <see cref="WandGrabRequest.IsNewRegion"/>, into new regions; into the topmost region the stroke started
     /// inside; into the selected region if it touches it; into the topmost region it touches; else into new
-    /// regions (with the default arrow in <see cref="RegionEditMode.Flow"/>). Pieces of an adding grab that end
-    /// up apart from the receiving region become new regions too, unless they overlap another region already.
+    /// regions (with the default arrow in <see cref="RegionEditMode.Flow"/>). Each piece of an adding grab that ends
+    /// up apart from the receiving region goes on its own into the topmost other region it touches, keeping that
+    /// region's corners and arrow, else into a new region.
     /// A removing grab takes from every region it overlaps when none is selected; with a selection, from the
     /// selected region if it overlaps it, else from the topmost region the stroke started inside if it overlaps
     /// that, else from every region it overlaps;
@@ -458,22 +459,48 @@ public sealed class RegionEditor
         {
             regions[receiver] = original with { Points = outline.Points };
         }
+        var wasFullySimplified = reshaped.Main?.WasFullySimplified ?? false;
         var others = new List<NewPiece>();
         foreach (var piece in reshaped.Others)
         {
-            // A part of the receiver that was already apart from the rest keeps its arrow; grabbed pixels on
-            // ground another region already covers are left to that region.
+            // A part of the receiver that was already apart from the rest keeps its arrow. A grabbed piece apart
+            // from the receiver goes where a grab of its own would: into the topmost other region it touches,
+            // merged like the receiver, else into a new region.
             if (shaper.Overlaps(piece, original))
             {
                 others.Add(new NewPiece(piece, original.Flow));
             }
-            else if (!_working.Regions.Where((_, i) => i != receiver).Any(r => shaper.Overlaps(piece, r)))
+            else if (shaper.ForPiece(piece) is { } pieceShaper && TopmostTouched(pieceShaper, regions, except: receiver) is { } joined)
+            {
+                var target = regions[joined];
+                var merged = pieceShaper.Reshape(target, isRemove: false);
+                if (merged.Main is { } joinedOutline)
+                {
+                    regions[joined] = target with { Points = joinedOutline.Points };
+                    wasFullySimplified |= joinedOutline.WasFullySimplified;
+                }
+                others.AddRange(merged.Others.Select(p => new NewPiece(p, pieceShaper.Overlaps(p, target) ? target.Flow : NewRegionFlow)));
+            }
+            else
             {
                 others.Add(new NewPiece(piece, NewRegionFlow));
             }
         }
         var (_, hitLimit) = AppendNewRegions(shaper, regions, others);
-        return new GrabEdit(regions, receiver, reshaped.Main?.WasFullySimplified ?? false, hitLimit);
+        return new GrabEdit(regions, receiver, wasFullySimplified, hitLimit);
+    }
+
+    // The topmost of the regions, other than `except`, that the grab touches.
+    private static int? TopmostTouched(GrabShaper shaper, List<Region> regions, int except)
+    {
+        for (var i = regions.Count - 1; i >= 0; i--)
+        {
+            if (i != except && shaper.Touches(regions[i]))
+            {
+                return i;
+            }
+        }
+        return null;
     }
 
     // Where an adding grab goes when it isn't a new region: the topmost region the stroke started inside,

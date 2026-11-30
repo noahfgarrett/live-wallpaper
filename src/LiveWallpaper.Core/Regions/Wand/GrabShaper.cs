@@ -18,10 +18,11 @@ internal sealed class GrabShaper
     private readonly int _closingRadius;
     private readonly int _minPiecePixels;
     private readonly WindowPiece _grab;
-    private readonly Dictionary<Region, WindowPiece> _rasters = [];
+    private readonly Dictionary<Region, WindowPiece> _rasters;
     private WindowPiece? _nearGrab;
 
-    private GrabShaper(int width, int height, int closingRadius, int minPiecePixels, WindowPiece grab, IReadOnlyList<WindowPiece> pieces)
+    private GrabShaper(
+        int width, int height, int closingRadius, int minPiecePixels, WindowPiece grab, IReadOnlyList<WindowPiece> pieces, Dictionary<Region, WindowPiece> rasters)
     {
         _width = width;
         _height = height;
@@ -29,6 +30,7 @@ internal sealed class GrabShaper
         _minPiecePixels = minPiecePixels;
         _grab = grab;
         GrabPieces = pieces;
+        _rasters = rasters;
     }
 
     /// <summary>The grab's own pieces, largest first, holes filled: what it adds as new regions.</summary>
@@ -105,7 +107,22 @@ internal sealed class GrabShaper
             window.Left + keptBounds.Left, window.Top + keptBounds.Top, window.Left + keptBounds.Right, window.Top + keptBounds.Bottom);
         return new GrabShaper(
             width, height, radius, minPixels, new WindowPiece(Place(new WindowPiece(kept, window), keptWindow), keptWindow),
-            [.. pieces.Select(p => new WindowPiece(p, window))]);
+            [.. pieces.Select(p => new WindowPiece(p, window))], []);
+    }
+
+    /// <summary>
+    /// A shaper for one piece of this grab (or of a region it reshaped) on its own, as an adding grab: for a piece
+    /// that ended up apart from the receiving region and goes to another region. Null when the piece is empty.
+    /// </summary>
+    public GrabShaper? ForPiece(WindowPiece piece)
+    {
+        if (piece.Mask.Bounds() is not { } local)
+        {
+            return null;
+        }
+        var window = Offset(local, piece.Window);
+        var trimmed = new WindowPiece(Place(piece, window), window);
+        return new GrabShaper(_width, _height, _closingRadius, _minPiecePixels, trimmed, [trimmed], _rasters);
     }
 
     /// <summary>
