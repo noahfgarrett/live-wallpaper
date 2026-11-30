@@ -6,7 +6,8 @@ namespace LiveWallpaper.Core.Regions.Wand;
 /// <param name="IsRemove">True when the grab removes from regions (Alt) instead of adding.</param>
 /// <param name="IsNewRegion">True when an adding grab always becomes new regions (Shift).</param>
 /// <param name="GrowPx">How far an adding grab is grown before it is merged, in work pixels: the wind margin, 0 elsewhere.</param>
-public sealed record WandGrabRequest(PixelMask Grab, RegionPoint StartImage, bool IsRemove, bool IsNewRegion, int GrowPx);
+/// <param name="Limit">The desktop-visible part of the photo on the work image's grid: the growth never reaches past it.</param>
+public sealed record WandGrabRequest(PixelMask Grab, RegionPoint StartImage, bool IsRemove, bool IsNewRegion, int GrowPx, PixelRect Limit);
 
 /// <summary>What applying a wand grab did to the regions.</summary>
 public abstract record GrabOutcome

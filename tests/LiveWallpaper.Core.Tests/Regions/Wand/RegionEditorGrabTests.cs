@@ -77,10 +77,12 @@ public sealed class RegionEditorGrabTests
 
     private static RegionPoint AtPx(double x, double y) => new(x / Px, y / Px);
 
-    private static WandGrabRequest Add(PixelMask grab, RegionPoint start, bool isNewRegion = false, int growPx = 0) =>
-        new(grab, start, IsRemove: false, isNewRegion, growPx);
+    private static readonly PixelRect WholeImage = new(0, 0, Px, Px);
 
-    private static WandGrabRequest Remove(PixelMask grab, RegionPoint start) => new(grab, start, IsRemove: true, IsNewRegion: false, GrowPx: 0);
+    private static WandGrabRequest Add(PixelMask grab, RegionPoint start, bool isNewRegion = false, int growPx = 0, PixelRect? limit = null) =>
+        new(grab, start, IsRemove: false, isNewRegion, growPx, limit ?? WholeImage);
+
+    private static WandGrabRequest Remove(PixelMask grab, RegionPoint start) => new(grab, start, IsRemove: true, IsNewRegion: false, GrowPx: 0, WholeImage);
 
     private static double Area(Region region)
     {
@@ -378,11 +380,26 @@ public sealed class RegionEditorGrabTests
     }
 
     [Fact]
+    public void WindGrowth_StopsAtTheDesktopVisiblePart()
+    {
+        // The desktop shows x 0.35-0.65 (pixels 179-333 of 512); the grab fills that band's middle rows.
+        var limit = PixelRect.From(new NormalizedRect(0.35, 0, 0.65, 1), Px, Px);
+        var editor = Editor(RegionEditMode.Flow);
+
+        editor.ApplyGrab(Add(Box(limit.Left, 150, limit.Right, 350), new(0.5, 0.5), growPx: 10, limit: limit));
+
+        var region = Assert.Single(editor.State.Regions);
+        Assert.All(region.Points, p => Assert.InRange(p.X, (double)limit.Left / Px, (double)limit.Right / Px));
+        // The growth still applies inside it.
+        Assert.True(BoundsPx(region).Top <= 141, $"Grown top {BoundsPx(region).Top}.");
+    }
+
+    [Fact]
     public void RemovingGrab_IsNeverGrown()
     {
         var editor = Editor(RegionEditMode.Flow, Square(0.2, 0.2, 0.8, 0.8));
 
-        editor.ApplyGrab(new WandGrabRequest(Box(0, 300, Px, Px), new(0.5, 0.9), IsRemove: true, IsNewRegion: false, GrowPx: 5));
+        editor.ApplyGrab(new WandGrabRequest(Box(0, 300, Px, Px), new(0.5, 0.9), IsRemove: true, IsNewRegion: false, GrowPx: 5, WholeImage));
 
         Assert.InRange(BoundsPx(Assert.Single(editor.State.Regions)).Bottom, 299, 300);
     }

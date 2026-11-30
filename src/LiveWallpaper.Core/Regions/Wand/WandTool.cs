@@ -133,11 +133,12 @@ public sealed class WandTool
         {
             return;
         }
+        var limit = PixelRect.From(desktopVisible, image.Width, image.Height);
+        var startImage = view.ToImage(screen);
         Update(() =>
         {
-            var stroke = new WandStroke(image, WandGrab.ThresholdFor(_tolerancePct), PixelRect.From(desktopVisible, image.Width, image.Height));
-            var startImage = view.ToImage(screen);
-            _stroke = new ActiveStroke(image, stroke, view, startImage, isRemove, isNewRegion) { LastScreen = screen };
+            var stroke = new WandStroke(image, WandGrab.ThresholdFor(_tolerancePct), limit);
+            _stroke = new ActiveStroke(image, stroke, view, startImage, limit, isRemove, isNewRegion) { LastScreen = screen };
             _stroke.Sample(startImage);
         });
     }
@@ -174,7 +175,7 @@ public sealed class WandTool
         var growPx = isWindTab && !active.IsRemove
             ? (int)Math.Round(WindMarginFraction * active.Image.Height, MidpointRounding.AwayFromZero)
             : 0;
-        var request = new WandGrabRequest(active.Stroke.Grab, active.StartImage, active.IsRemove, active.IsNewRegion, growPx);
+        var request = new WandGrabRequest(active.Stroke.Grab, active.StartImage, active.IsRemove, active.IsNewRegion, growPx, active.Limit);
         Update(() => _stroke = null);
         return request;
     }
@@ -192,7 +193,8 @@ public sealed class WandTool
 
     private void Raise() => Changed?.Invoke(this, EventArgs.Empty);
 
-    private sealed class ActiveStroke(WandImage image, WandStroke stroke, RegionView view, RegionPoint startImage, bool isRemove, bool isNewRegion)
+    private sealed class ActiveStroke(
+        WandImage image, WandStroke stroke, RegionView view, RegionPoint startImage, PixelRect limit, bool isRemove, bool isNewRegion)
     {
         public WandImage Image { get; } = image;
 
@@ -201,6 +203,8 @@ public sealed class WandTool
         public RegionView View { get; } = view;
 
         public RegionPoint StartImage { get; } = startImage;
+
+        public PixelRect Limit { get; } = limit;
 
         public bool IsRemove { get; } = isRemove;
 

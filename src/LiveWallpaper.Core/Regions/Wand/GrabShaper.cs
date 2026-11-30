@@ -50,7 +50,8 @@ internal sealed class GrabShaper
     }
 
     /// <summary>
-    /// Grows an adding grab by <see cref="WandGrabRequest.GrowPx"/>, closes its gaps and drops its specks.
+    /// Grows an adding grab by <see cref="WandGrabRequest.GrowPx"/> (never past <see cref="WandGrabRequest.Limit"/>),
+    /// closes its gaps and drops its specks.
     /// An adding grab also has its holes filled; a removing grab keeps them, so a ring removes only the ring.
     /// Null when nothing is left.
     /// </summary>
@@ -69,11 +70,17 @@ internal sealed class GrabShaper
 
         // Room for the growth, and for the closing's dilation to stay clear of the window's edge.
         var window = Pad(bounds, grow + (2 * radius) + 1, width, height);
+        if (Intersect(window, request.Limit) is not { } limit)
+        {
+            return null;
+        }
         var local = Place(new WindowPiece(grab, new PixelRect(0, 0, width, height)), window);
         if (grow > 0)
         {
             local = local.Dilate(grow);
         }
+        // The desktop shows nothing past the limit, so neither the grab nor the wind margin reaches past it.
+        local = Place(new WindowPiece(Place(new WindowPiece(local, window), limit), limit), window);
         local = local.Close(radius);
         var pieces = local.Pieces(minPixels);
         if (pieces.Count == 0)

@@ -270,6 +270,16 @@ public sealed class WandToolTests
     }
 
     [Fact]
+    public void EndStroke_CarriesTheDesktopVisiblePartAsTheLimit()
+    {
+        var tool = OnTool(Plain());
+
+        tool.BeginStroke(FullView, new NormalizedRect(0.25, 0.1, 0.75, 1), new RegionPoint(50, 50), isRemove: false, isNewRegion: false);
+
+        Assert.Equal(new PixelRect(25, 10, 75, 100), tool.EndStroke(isWindTab: true)?.Limit);
+    }
+
+    [Fact]
     public void TolerancePct_DefaultsTo30AndClampsTo0Through100()
     {
         var tool = new WandTool();
