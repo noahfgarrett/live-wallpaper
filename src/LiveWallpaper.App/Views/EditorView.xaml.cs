@@ -704,6 +704,8 @@ public partial class EditorView : UserControl
         {
             return;
         }
+        // A Soft edge change still waiting to commit is its own undo step, not part of the grab's.
+        CommitFeather();
         var outcome = ActiveEditor.ApplyGrab(request);
         var lines = WandMessages.For(outcome, request.IsRemove);
         ShowWandStatus(lines.Count == 0 ? null : string.Join(Environment.NewLine, lines));
