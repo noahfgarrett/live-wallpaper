@@ -1,0 +1,269 @@
+using System.Diagnostics;
+using System.Drawing;
+using LiveWallpaper.Core.Lights;
+using LiveWallpaper.Core.Regions;
+
+namespace LiveWallpaper.Core.Tests.Lights;
+
+public sealed class LightFinderTests
+{
+    private const int Width = 800;
+    private const int Height = 1080;
+
+    private static readonly RegionSet WholeImage = new([Rect(0, 0, 1, 1)]);
+
+    private static Region Rect(double left, double top, double right, double bottom) =>
+        new([new(left, top), new(right, top), new(right, bottom), new(left, bottom)]);
+
+    /// <summary>A dark vertical gradient (0.05 to 0.15) in BGRA.</summary>
+    private sealed class TestImage
+    {
+        public TestImage(int width, int height)
+        {
+            W = width;
+            H = height;
+            Pixels = new byte[width * height * 4];
+            for (var y = 0; y < height; y++)
+            {
+                var value = (byte)Math.Round((0.05 + (0.10 * y / height)) * 255);
+                for (var x = 0; x < width; x++)
+                {
+                    Set(x, y, value, value, value);
+                }
+            }
+        }
+
+        public int W { get; }
+
+        public int H { get; }
+
+        public byte[] Pixels { get; }
+
+        public int Stride => W * 4;
+
+        public void Set(int x, int y, byte r, byte g, byte b)
+        {
+            var i = ((y * W) + x) * 4;
+            Pixels[i] = b;
+            Pixels[i + 1] = g;
+            Pixels[i + 2] = r;
+            Pixels[i + 3] = 255;
+        }
+
+        public void Disc(int cx, int cy, double radius, double value) => Disc(cx, cy, radius, value, value, value);
+
+        public void Disc(int cx, int cy, double radius, double r, double g, double b)
+        {
+            var reach = (int)Math.Ceiling(radius);
+            for (var y = Math.Max(0, cy - reach); y <= Math.Min(H - 1, cy + reach); y++)
+            {
+                for (var x = Math.Max(0, cx - reach); x <= Math.Min(W - 1, cx + reach); x++)
+                {
+                    if (((x - cx) * (x - cx)) + ((y - cy) * (y - cy)) <= radius * radius)
+                    {
+                        Set(x, y, (byte)Math.Round(r * 255), (byte)Math.Round(g * 255), (byte)Math.Round(b * 255));
+                    }
+                }
+            }
+        }
+
+        public LightList Find(RegionSet regions, double sensitivityPct) =>
+            LightFinder.Find(Pixels, W, H, Stride, regions, sensitivityPct);
+    }
+
+    private static (double X, double Y) Px(Bulb bulb, int width, int height) => (bulb.X * width, bulb.Y * height);
+
+    [Fact]
+    public void Find_IsolatedDots_FoundAtTheirCentres()
+    {
+        var image = new TestImage(Width, Height);
+        (int X, int Y)[] centres = [(100, 100), (300, 250), (600, 400), (200, 700), (500, 950)];
+        foreach (var (x, y) in centres)
+        {
+            image.Disc(x, y, 2, 1.0);
+        }
+
+        var list = image.Find(WholeImage, 50);
+
+        Assert.Equal(5, list.Bulbs.Count);
+        foreach (var (x, y) in centres)
+        {
+            Assert.Contains(list.Bulbs, b =>
+            {
+                var (bx, by) = Px(b, Width, Height);
+                return Math.Abs(bx - (x + 0.5)) <= 1 && Math.Abs(by - (y + 0.5)) <= 1;
+            });
+        }
+    }
+
+    [Fact]
+    public void Find_BrightFlatArea_NotALight()
+    {
+        var image = new TestImage(Width, Height);
+        for (var y = 300; y < 600; y++)
+        {
+            for (var x = 200; x < 500; x++)
+            {
+                image.Set(x, y, 242, 242, 242);
+            }
+        }
+
+        Assert.Empty(image.Find(WholeImage, 50).Bulbs);
+        Assert.Empty(image.Find(WholeImage, 100).Bulbs);
+    }
+
+    [Fact]
+    public void Find_LargeBlob_OnlyAtHighSensitivity()
+    {
+        var image = new TestImage(Width, Height);
+        image.Disc(400, 500, 10, 1.0);
+
+        Assert.Empty(image.Find(WholeImage, 0).Bulbs);
+        Assert.Single(image.Find(WholeImage, 100).Bulbs);
+    }
+
+    [Fact]
+    public void Find_RespectsRegions()
+    {
+        var image = new TestImage(Width, Height);
+        image.Disc(100, 500, 2, 1.0);
+        image.Disc(700, 500, 2, 1.0);
+
+        var list = image.Find(new RegionSet([Rect(0, 0, 0.5, 1)]), 50);
+
+        var bulb = Assert.Single(list.Bulbs);
+        Assert.True(bulb.X < 0.5);
+    }
+
+    [Fact]
+    public void Find_NoRegions_Empty()
+    {
+        var image = new TestImage(Width, Height);
+        image.Disc(100, 500, 2, 1.0);
+
+        Assert.Same(LightList.Empty, image.Find(RegionSet.Empty, 50));
+    }
+
+    [Fact]
+    public void Find_CapsAt4000_KeepingBrightest()
+    {
+        var image = new TestImage(1920, 1080);
+        var brightCentres = new HashSet<(int, int)>();
+        var index = 0;
+        for (var y = 10; y < 1070; y += 12)
+        {
+            for (var x = 10; x < 1910; x += 12)
+            {
+                var isBright = index++ % 50 == 0;
+                image.Disc(x, y, 1.5, isBright ? 1.0 : 0.8);
+                if (isBright)
+                {
+                    brightCentres.Add((x, y));
+                }
+            }
+        }
+
+        var list = image.Find(WholeImage, 100);
+
+        Assert.Equal(4000, list.Bulbs.Count);
+        foreach (var (x, y) in brightCentres)
+        {
+            Assert.Contains(list.Bulbs, b =>
+            {
+                var (bx, by) = Px(b, 1920, 1080);
+                return Math.Abs(bx - (x + 0.5)) <= 1.5 && Math.Abs(by - (y + 0.5)) <= 1.5;
+            });
+        }
+    }
+
+    [Fact]
+    public void Find_SameBulbSameSeed_AfterRegionsChange()
+    {
+        var image = new TestImage(Width, Height);
+        image.Disc(100, 500, 2, 1.0);
+        image.Disc(300, 200, 2, 1.0);
+
+        var first = image.Find(WholeImage, 50);
+        var second = image.Find(new RegionSet([Rect(0, 0, 0.6, 1)]), 50);
+
+        Assert.Equal(2, first.Bulbs.Count);
+        Assert.Equal(2, second.Bulbs.Count);
+        foreach (var bulb in first.Bulbs)
+        {
+            var match = Assert.Single(second.Bulbs, b => Math.Abs(b.X - bulb.X) < 1e-4 && Math.Abs(b.Y - bulb.Y) < 1e-4);
+            Assert.Equal(bulb.Seed, match.Seed);
+        }
+        Assert.NotEqual(first.Bulbs[0].Seed, first.Bulbs[1].Seed);
+    }
+
+    [Fact]
+    public void Find_ColourIsNormalized()
+    {
+        var image = new TestImage(Width, Height);
+        image.Disc(400, 500, 2, 1.0, 0.7, 0.35);
+
+        var bulb = Assert.Single(image.Find(WholeImage, 50).Bulbs);
+
+        Assert.Equal(1f, Math.Max(bulb.R, Math.Max(bulb.G, bulb.B)), 3);
+        Assert.Equal(1f, bulb.R, 2);
+        Assert.Equal(0.7f, bulb.G, 2);
+        Assert.Equal(0.35f, bulb.B, 2);
+    }
+
+    [Fact]
+    public void Find_8Megapixels16Regions_Under250ms()
+    {
+        const int w = 3264;
+        const int h = 2448;
+        var image = new TestImage(w, h);
+        var random = new Random(7);
+        for (var i = 0; i < 3000; i++)
+        {
+            image.Disc(random.Next(20, w - 20), random.Next(20, h - 20), 2, 0.9 + (random.NextDouble() * 0.1));
+        }
+        var regions = new List<Region>();
+        for (var i = 0; i < 16; i++)
+        {
+            var left = 0.02 + ((i % 4) * 0.24);
+            var top = 0.02 + ((i / 4) * 0.24);
+            regions.Add(Rect(left, top, left + 0.2, top + 0.2));
+        }
+        var set = new RegionSet(regions);
+
+        _ = image.Find(set, 50);
+        var best = TimeSpan.MaxValue;
+        for (var run = 0; run < 3; run++)
+        {
+            var watch = Stopwatch.StartNew();
+            var list = image.Find(set, 50);
+            watch.Stop();
+            Assert.NotEmpty(list.Bulbs);
+            best = watch.Elapsed < best ? watch.Elapsed : best;
+        }
+
+        Assert.True(best < TimeSpan.FromMilliseconds(250), $"best of 3 was {best.TotalMilliseconds:F0} ms");
+    }
+
+    [Theory]
+    [InlineData(1920, 1080, 1920, 1080)]
+    [InlineData(8000, 4000, 4096, 2048)]
+    [InlineData(3000, 6000, 2048, 4096)]
+    [InlineData(4096, 100, 4096, 100)]
+    [InlineData(10000, 1, 4096, 1)]
+    public void DetectionSize_CapsLongSideAt4096_NoUpscale(int w, int h, int expectedW, int expectedH)
+    {
+        Assert.Equal((expectedW, expectedH), LightFinder.DetectionSize(w, h));
+    }
+
+    [Fact]
+    public void ToScreen_MapsThroughImageBounds()
+    {
+        var bulb = new Bulb(0.25f, 0.5f, 0.01f, 1, 1, 1, 0);
+
+        var plain = LightFinder.ToScreen(bulb, new RectangleF(0, 0, 1000, 800));
+        var center = LightFinder.ToScreen(bulb, new RectangleF(-200, -100, 2000, 1600));
+
+        Assert.Equal(new RectangleF(250, 400, 8, 0), plain);
+        Assert.Equal(new RectangleF(300, 700, 16, 0), center);
+    }
+}
