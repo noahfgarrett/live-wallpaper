@@ -1,4 +1,5 @@
 using LiveWallpaper.Core.Models;
+using LiveWallpaper.Core.Regions.Wand;
 
 namespace LiveWallpaper.Core.Regions;
 
@@ -302,6 +303,59 @@ public sealed class RegionEditor
         Raise();
     }
 
+    /// <summary>
+    /// Applies a completed wand click or stroke as one undo step. An adding grab goes, in order: with
+    /// <see cref="WandGrabRequest.IsNewRegion"/>, into new regions; into the topmost region the stroke started
+    /// inside; into the selected region if it touches it; into the topmost region it touches; else into new
+    /// regions (with the default arrow in <see cref="RegionEditMode.Flow"/>). Pieces of an adding grab that end
+    /// up apart from the receiving region become new regions too, unless they overlap another region already.
+    /// A removing grab takes from the selected region, or from every region it overlaps when none is selected;
+    /// a region split apart becomes one region per piece, each with a copy of its arrow, and a region removed
+    /// entirely is deleted. New regions beyond <see cref="RegionSet.MaxRegions"/> are left out, smallest first.
+    /// The receiving region (or the first new one) becomes selected.
+    /// </summary>
+    /// <returns>
+    /// <see cref="GrabOutcome.Unchanged"/>, with no undo step, when the regions don't change: the grab is only
+    /// specks, a removal misses, every new piece is over the region limit, a drag is in progress, editing is
+    /// off, or the mode is <see cref="RegionEditMode.Plane"/>.
+    /// </returns>
+    public GrabOutcome ApplyGrab(WandGrabRequest request)
+    {
+        if (!_enabled || Mode == RegionEditMode.Plane || _drag is not null || GrabShaper.Prepare(request) is not { } shaper)
+        {
+            return new GrabOutcome.Unchanged();
+        }
+
+        var edit = request.IsRemove ? RemoveGrab(shaper) : AddGrab(shaper, request);
+        var next = _working with { Regions = edit.Regions };
+        if (next.Equals(_working))
+        {
+            return new GrabOutcome.Unchanged();
+        }
+        _working = next;
+        SelectedRegion = edit.Selected;
+        SelectedVertex = null;
+        _ghost = null;
+        Commit();
+        Raise();
+        return new GrabOutcome.Applied(edit.WasFullySimplified, edit.HitRegionLimit);
+    }
+
+    /// <summary>Whether the screen point is on the selected region's corner handle or arrow handle, which a press drags even in wand mode.</summary>
+    public bool IsOverHandle(RegionPoint screen) =>
+        _enabled && SelectedRegion is { } selected && (ArrowHandleAt(selected, screen) || HandleAt(selected, screen) is not null);
+
+    /// <summary>Drops the selection and cancels a drag in progress (Esc in wand mode).</summary>
+    public void ClearSelection()
+    {
+        if (_drag is not null)
+        {
+            _working = _history.Current;
+        }
+        ClearInteraction();
+        Raise();
+    }
+
     /// <summary>Cancels an uncommitted change (a drag or a soft-edge change) if there is one, otherwise steps back.</summary>
     public void Undo()
     {
@@ -382,6 +436,108 @@ public sealed class RegionEditor
         var centroid = Centroid(region);
         var flow = region.Flow ?? EffectRules.DefaultFlow;
         return new RegionPoint(centroid.X + flow.X, centroid.Y + flow.Y);
+    }
+
+    private RegionPoint? NewRegionFlow => Mode == RegionEditMode.Flow ? _defaultFlow : null;
+
+    private GrabEdit AddGrab(GrabShaper shaper, WandGrabRequest request)
+    {
+        var regions = _working.Regions.ToList();
+        if ((request.IsNewRegion ? null : ReceiverFor(shaper, request.StartImage)) is not { } receiver)
+        {
+            var (added, isOverLimit) = AppendNewRegions(shaper, regions, [.. shaper.GrabPieces.Select(p => new NewPiece(p, NewRegionFlow))]);
+            return new GrabEdit(regions, added > 0 ? regions.Count - added : SelectedRegion, WasFullySimplified: false, isOverLimit);
+        }
+
+        var original = regions[receiver];
+        var reshaped = shaper.Reshape(original, isRemove: false);
+        if (reshaped.Main is { } outline)
+        {
+            regions[receiver] = original with { Points = outline.Points };
+        }
+        var others = new List<NewPiece>();
+        foreach (var piece in reshaped.Others)
+        {
+            // A part of the receiver that was already apart from the rest keeps its arrow; grabbed pixels on
+            // ground another region already covers are left to that region.
+            if (shaper.Overlaps(piece, original))
+            {
+                others.Add(new NewPiece(piece, original.Flow));
+            }
+            else if (!_working.Regions.Where((_, i) => i != receiver).Any(r => shaper.Overlaps(piece, r)))
+            {
+                others.Add(new NewPiece(piece, NewRegionFlow));
+            }
+        }
+        var (_, hitLimit) = AppendNewRegions(shaper, regions, others);
+        return new GrabEdit(regions, receiver, reshaped.Main?.WasFullySimplified ?? false, hitLimit);
+    }
+
+    // Where an adding grab goes when it isn't a new region: the topmost region the stroke started inside,
+    // else the selected region if touched, else the topmost touched region.
+    private int? ReceiverFor(GrabShaper shaper, RegionPoint startImage)
+    {
+        var regions = _working.Regions;
+        for (var i = regions.Count - 1; i >= 0; i--)
+        {
+            if (RegionGeometry.ContainsPoint(regions[i].Points, startImage))
+            {
+                return i;
+            }
+        }
+        if (SelectedRegion is { } selected && shaper.Touches(regions[selected]))
+        {
+            return selected;
+        }
+        for (var i = regions.Count - 1; i >= 0; i--)
+        {
+            if (shaper.Touches(regions[i]))
+            {
+                return i;
+            }
+        }
+        return null;
+    }
+
+    private GrabEdit RemoveGrab(GrabShaper shaper)
+    {
+        var regions = _working.Regions;
+        var kept = new List<Region>();
+        var splits = new List<NewPiece>();
+        int? selected = null;
+        var wasFullySimplified = false;
+        for (var i = 0; i < regions.Count; i++)
+        {
+            var region = regions[i];
+            var isTarget = (SelectedRegion is null || SelectedRegion == i) && shaper.Overlaps(region);
+            if (!isTarget)
+            {
+                selected = i == SelectedRegion ? kept.Count : selected;
+                kept.Add(region);
+                continue;
+            }
+            var reshaped = shaper.Reshape(region, isRemove: true);
+            if (reshaped.Main is not { } outline)
+            {
+                continue;
+            }
+            selected = i == SelectedRegion ? kept.Count : selected;
+            kept.Add(region with { Points = outline.Points });
+            wasFullySimplified |= outline.WasFullySimplified;
+            splits.AddRange(reshaped.Others.Select(p => new NewPiece(p, region.Flow)));
+        }
+        var (_, hitLimit) = AppendNewRegions(shaper, kept, splits);
+        return new GrabEdit(kept, selected, wasFullySimplified, hitLimit);
+    }
+
+    // Appends the largest pieces that fit under the region limit, largest first. Returns how many were added
+    // and whether any were left out.
+    private static (int Added, bool IsOverLimit) AppendNewRegions(GrabShaper shaper, List<Region> regions, IReadOnlyList<NewPiece> pieces)
+    {
+        var room = Math.Max(0, RegionSet.MaxRegions - regions.Count);
+        var fitting = pieces.OrderByDescending(p => p.Piece.Mask.Count).Take(room).ToArray();
+        regions.AddRange(fitting.Select(p => new Region(shaper.Outline(p.Piece)) { Flow = p.Flow }));
+        return (fitting.Length, fitting.Length < pieces.Count);
     }
 
     private void Commit()
@@ -471,6 +627,10 @@ public sealed class RegionEditor
     }
 
     private readonly record struct Ghost(int EdgeIndex, RegionPoint Point);
+
+    private sealed record NewPiece(WindowPiece Piece, RegionPoint? Flow);
+
+    private sealed record GrabEdit(IReadOnlyList<Region> Regions, int? Selected, bool WasFullySimplified, bool HitRegionLimit);
 
     private abstract record Drag
     {
