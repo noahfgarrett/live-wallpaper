@@ -139,15 +139,19 @@ internal sealed class GrabShaper
     }
 
     /// <summary>
-    /// The region with the grab added or removed: gaps the grab leaves are closed, specks dropped, and the
-    /// piece sharing most pixels with the region keeps its outline through <see cref="OutlineMerge.Merge(IReadOnlyList{RegionPoint}, WindowPiece, WindowPiece, int, int, int, int)"/>.
-    /// The other pieces are returned for the caller to place.
+    /// The region with the grab added or removed: gaps the grab leaves are closed, specks dropped, and of the
+    /// pieces near the grab, the one sharing most pixels with the region keeps its outline through
+    /// <see cref="OutlineMerge.Merge(IReadOnlyList{RegionPoint}, WindowPiece, WindowPiece, WindowPiece?, int, int, int, int)"/>.
+    /// The other pieces near the grab are returned for the caller to place.
     /// </summary>
     /// <remarks>
     /// Gap closing only adds pixels near the grab (within twice the closing radius): closing the whole
     /// region would also round every sharp inward corner the user drew, far from the grab, and those
     /// corners would then be traced over. A removing grab is subtracted again after closing, so the pixels
-    /// it took stay out.
+    /// it took stay out. For the same reason, what the pixel clean-up changes far from the grab doesn't count
+    /// as changed: joining diagonal contacts, and dropping specks and pieces that were already apart from the
+    /// rest (a thin hand-drawn spike rasterizes to stray pixels near its tip). Those parts keep the user's
+    /// corners and are never split off or dropped as regions of their own.
     /// </remarks>
     public Reshaped Reshape(Region region, bool isRemove)
     {
@@ -195,6 +199,7 @@ internal sealed class GrabShaper
         // Gap closing leaves a one-pixel diagonal line (a twig the 8-connected flood followed) as it is, and the
         // trace touches itself all along such a line, so OutlineMerge could not stitch the user's corners in and
         // would re-simplify the whole outline.
+        var unjoined = combined.Clone();
         combined.JoinDiagonalContacts();
 
         var pieces = combined.Pieces(_minPiecePixels);
@@ -202,21 +207,36 @@ internal sealed class GrabShaper
         {
             return new Reshaped(null, []);
         }
-        var main = 0;
+        var near = Place(nearGrab, window);
+        var nearPieces = pieces.Where(p => p.Overlaps(near)).ToList();
+        // Only pieces left over from the region far from the grab: the largest stands for it.
+        List<PixelMask> candidates = nearPieces.Count > 0 ? nearPieces : [pieces[0]];
+        var main = candidates[0];
         var mainOverlap = -1;
-        for (var i = 0; i < pieces.Count; i++)
+        foreach (var candidate in candidates)
         {
-            var overlap = SharedPixels(pieces[i], old);
+            var overlap = SharedPixels(candidate, old);
             if (overlap > mainOverlap)
             {
-                main = i;
+                main = candidate;
                 mainOverlap = overlap;
             }
         }
 
+        // Far from the grab, the pixels the join added and the pixels no kept piece has (specks, and pieces
+        // already apart from the rest) differ from the region's raster without the grab changing anything there.
+        var kept = main.Clone();
+        candidates.ForEach(kept.UnionWith);
+        var unchanged = combined.Clone();
+        unchanged.ExceptWith(unjoined);
+        var dropped = combined.Clone();
+        dropped.ExceptWith(kept);
+        unchanged.UnionWith(dropped);
+        unchanged.ExceptWith(near);
+
         var outline = OutlineMerge.Merge(
-            region.Points, raster, new WindowPiece(pieces[main], window), _width, _height, _closingRadius, RegionSet.MaxPoints);
-        return new Reshaped(outline, [.. pieces.Where((_, i) => i != main).Select(p => new WindowPiece(p, window))]);
+            region.Points, raster, new WindowPiece(main, window), new WindowPiece(unchanged, window), _width, _height, _closingRadius, RegionSet.MaxPoints);
+        return new Reshaped(outline, [.. candidates.Where(p => p != main).Select(p => new WindowPiece(p, window))]);
     }
 
     /// <summary>

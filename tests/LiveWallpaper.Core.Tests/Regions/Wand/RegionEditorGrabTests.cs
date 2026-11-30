@@ -454,6 +454,51 @@ public sealed class RegionEditorGrabTests
         Assert.True(BoundsPx(editor.State.Regions[0]).Right > (0.72 * Px) + 25);
     }
 
+    [Theory]
+    [InlineData(4, 160)]
+    [InlineData(4, 135)]
+    [InlineData(4, 200)]
+    [InlineData(8, 160)]
+    [InlineData(8, 135)]
+    [InlineData(8, 200)]
+    [InlineData(15, 160)]
+    [InlineData(15, 135)]
+    [InlineData(15, 200)]
+    [InlineData(15, 180)]
+    public void AddingFarFromANarrowSpike_KeepsEveryCornerExactly(double widthDeg, double directionDeg)
+    {
+        // A full-size work image (closing radius 6). A square with a hand-drawn spike 150 px long out of its left
+        // side, so thin that its tip rasterizes to stray pixels; the grab is on the square's right side, ~550 px away.
+        const int width = 2048;
+        const int height = 1365;
+        var half = Math.Tan(widthDeg / 2 * Math.PI / 180) * 150;
+        var direction = directionDeg * Math.PI / 180;
+        var (baseX, baseY) = (0.4 * width, 0.5 * height);
+        var (nx, ny) = (-Math.Sin(direction), Math.Cos(direction));
+        var tip = new RegionPoint((baseX + (150 * Math.Cos(direction))) / width, (baseY + (150 * Math.Sin(direction))) / height);
+        var side1 = new RegionPoint((baseX + (half * nx)) / width, (baseY + (half * ny)) / height);
+        var side2 = new RegionPoint((baseX - (half * nx)) / width, (baseY - (half * ny)) / height);
+        var (lower, upper) = side1.Y > side2.Y ? (side1, side2) : (side2, side1);
+        RegionPoint[] spiked = [new(0.4, 0.3), new(0.6, 0.3), new(0.6, 0.7), new(0.4, 0.7), lower, tip, upper];
+        Assert.True(OutlineTracer.IsSimple(spiked));
+        var editor = new RegionEditor(new RegionSet([new Region(spiked)]));
+        var grab = new PixelMask(width, height);
+        for (var y = (int)(0.45 * height); y < (int)(0.55 * height); y++)
+        {
+            for (var x = (int)(0.6 * width) - 5; x < (int)(0.65 * width); x++)
+            {
+                grab[x, y] = true;
+            }
+        }
+
+        var outcome = editor.ApplyGrab(new WandGrabRequest(grab, new(0.62, 0.5), IsRemove: false, IsNewRegion: false, GrowPx: 0, new PixelRect(0, 0, width, height)));
+
+        Assert.Equal(new GrabOutcome.Applied(WasFullySimplified: false, HitRegionLimit: false), outcome);
+        var region = Assert.Single(editor.State.Regions);
+        AssertKeptInCyclicOrder(region.Points, spiked);
+        Assert.True(region.Points.Max(p => p.X) > 0.64, "The grab was not added.");
+    }
+
     [Fact]
     public void AddingABump_KeepsTheHandCornersOnTheFarSide()
     {

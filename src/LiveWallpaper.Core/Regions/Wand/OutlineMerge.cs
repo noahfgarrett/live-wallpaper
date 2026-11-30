@@ -50,18 +50,20 @@ public static class OutlineMerge
         }
         var whole = new PixelRect(0, 0, newPiece.Width, newPiece.Height);
         return MergeValidated(
-            oldPoints, new WindowPiece(oldMask, whole), new WindowPiece(newPiece, whole), newPiece.Width, newPiece.Height, closingRadius, maxPoints);
+            oldPoints, new WindowPiece(oldMask, whole), new WindowPiece(newPiece, whole), unchanged: null, newPiece.Width, newPiece.Height, closingRadius, maxPoints);
     }
 
     /// <summary>
     /// <see cref="Merge(IReadOnlyList{RegionPoint}, PixelMask, PixelMask, int, int)"/> for masks that each cover only a
     /// window of a <paramref name="width"/> × <paramref name="height"/> image; pixels outside a window are empty.
-    /// The result is the same as for the masks placed on the whole image.
+    /// The result is the same as for the masks placed on the whole image, except that differences on the pixels of
+    /// <paramref name="unchanged"/> are not part of the changed zone.
     /// </summary>
-    internal static MergedOutline Merge(IReadOnlyList<RegionPoint> oldPoints, WindowPiece oldMask, WindowPiece newPiece, int width, int height, int closingRadius, int maxPoints)
+    internal static MergedOutline Merge(
+        IReadOnlyList<RegionPoint> oldPoints, WindowPiece oldMask, WindowPiece newPiece, WindowPiece? unchanged, int width, int height, int closingRadius, int maxPoints)
     {
         Validate(oldPoints, newPiece.Mask, closingRadius, maxPoints);
-        return MergeValidated(oldPoints, oldMask, newPiece, width, height, closingRadius, maxPoints);
+        return MergeValidated(oldPoints, oldMask, newPiece, unchanged, width, height, closingRadius, maxPoints);
     }
 
     private static void Validate(IReadOnlyList<RegionPoint> oldPoints, PixelMask newPiece, int closingRadius, int maxPoints)
@@ -76,10 +78,10 @@ public static class OutlineMerge
     }
 
     private static MergedOutline MergeValidated(
-        IReadOnlyList<RegionPoint> oldPoints, WindowPiece oldMask, WindowPiece newPiece, int width, int height, int closingRadius, int maxPoints)
+        IReadOnlyList<RegionPoint> oldPoints, WindowPiece oldMask, WindowPiece newPiece, WindowPiece? unchanged, int width, int height, int closingRadius, int maxPoints)
     {
         var zoneRadius = closingRadius + ZoneMarginPx;
-        if (ChangedZone.Around(oldMask, newPiece, width, height, zoneRadius) is not { } zone)
+        if (ChangedZone.Around(oldMask, newPiece, unchanged, width, height, zoneRadius) is not { } zone)
         {
             return new MergedOutline([.. oldPoints], WasFullySimplified: false);
         }
@@ -392,9 +394,9 @@ public static class OutlineMerge
 
         public int Height { get; }
 
-        // Null when the masks hold the same pixels. Both are zero outside their windows, so the difference is
-        // worked out only over the two windows' union.
-        public static ChangedZone? Around(WindowPiece a, WindowPiece b, int width, int height, int radius)
+        // Null when the masks hold the same pixels, apart from those in `unchanged`. Both are zero outside their
+        // windows, so the difference is worked out only over the two windows' union.
+        public static ChangedZone? Around(WindowPiece a, WindowPiece b, WindowPiece? unchanged, int width, int height, int radius)
         {
             var union = new PixelRect(
                 Math.Min(a.Window.Left, b.Window.Left),
@@ -403,6 +405,10 @@ public static class OutlineMerge
                 Math.Max(a.Window.Bottom, b.Window.Bottom));
             var changed = PixelMask.Placed(a.Mask, a.Window.Left, a.Window.Top, union)
                 .Xor(PixelMask.Placed(b.Mask, b.Window.Left, b.Window.Top, union));
+            if (unchanged is not null)
+            {
+                changed.ExceptWith(PixelMask.Placed(unchanged.Mask, unchanged.Window.Left, unchanged.Window.Top, union));
+            }
             if (changed.Bounds() is not { } bounds)
             {
                 return null;
