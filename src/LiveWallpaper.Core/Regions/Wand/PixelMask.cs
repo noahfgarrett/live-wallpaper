@@ -22,6 +22,9 @@ public sealed class PixelMask
     /// <summary>Grid height in pixels.</summary>
     public int Height { get; }
 
+    /// <summary>The pixels row by row (0 or 1 per byte), <see cref="Width"/> * <see cref="Height"/> long. Valid until the mask next changes.</summary>
+    public ReadOnlySpan<byte> Bits => _bits;
+
     /// <summary>The number of set pixels.</summary>
     public int Count => _count;
 
