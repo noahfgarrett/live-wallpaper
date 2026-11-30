@@ -282,3 +282,50 @@ Use a large photo with fine detail (leaves, fur, or text), and run these on the 
 35. **GPU with the editor open.** Close the editor (go back to the library) and note the GPU of `LiveWallpaper.exe` and `LiveWallpaper.Engine` in Task Manager's **Processes** tab. Then open an image with snow, rain, glass and water on, leave the editor open for a minute at Fit, and note it again. Repeat at 400 %.
     - Expected: record the numbers. The preview renders at the size of your primary display, so the editor uses more GPU than the library, and more on a 4K display. The preview stays smooth, and the desktop engine doesn't slow down. GPU drops back when you return to the library.
     - Result:
+
+## In-app updater
+
+This needs two releases built by CI: the first updater build (for example `v0.5.0-updater`) and a later one where only the version number changed (for example `v0.5.1-test`). Both are pre-releases. Logs for this section are in `%LOCALAPPDATA%\LiveWallpaper\logs\app.log`; look for lines starting with `[update]`.
+
+0. **Fresh install.** Download the `v0.5.0-…` zip by hand (this is the last manual download), unzip it into a folder you own, such as `Documents\LiveWallpaper`, and run **LiveWallpaper.exe**. Apply a wallpaper with snow, and turn on **Start with Windows** in Settings.
+   - Expected: everything works as before. **Settings → Updates** reads `Live Wallpaper 0.5.0 (…)`.
+   - Result:
+1. **Check for updates.** Choose **Check for updates**.
+   - Expected: it says "**0.5.1** is available: …" with **Update** and **Release notes** buttons. **Release notes** opens the release page in your browser.
+   - Result:
+2. **Update.** Choose **Update**.
+   - Expected:
+     - The bar fills while it downloads ("Downloading 12 of 67 MB").
+     - Then it shows "Installing. Live Wallpaper will restart."
+     - The wallpaper may go back to your normal one for a moment. Then the app reopens on Settings, showing "Updated to 0.5.1."
+     - The snow wallpaper comes back on every display.
+     - There's no SmartScreen prompt.
+   - Result:
+3. **What's left behind.** Look in the app folder.
+   - Expected: there's no `.update` folder, and no files other than the build's. `%LOCALAPPDATA%\LiveWallpaper\updates` has no `download.zip`.
+   - Result:
+4. **Start with Windows still works.** Sign out and back in (or restart).
+   - Expected: the wallpaper comes back by itself, from the same folder, now running 0.5.1 (Settings shows the version).
+   - Result:
+5. **Up to date.** Choose **Check for updates** again.
+   - Expected: "You're up to date."
+   - Result:
+6. **Test builds off.** Unzip a second copy of the 0.5.0 zip into another folder. Close the 0.5.1 window (only one Live Wallpaper window can be open), run the 0.5.0 copy, turn off **Get test builds**, and check.
+   - Expected: "You're up to date." Both releases are pre-releases, so nothing is offered.
+   - Result:
+7. **Cancel.** In that 0.5.0 copy, turn **Get test builds** back on, choose **Update**, then choose **Cancel** while it downloads.
+   - Expected: it goes back to "**0.5.1** is available", nothing in the folder changed, and the wallpaper never stopped.
+   - Result:
+8. **Offline.** Turn off Wi-Fi and choose **Check for updates**.
+   - Expected: "Couldn't reach GitHub. Check your connection and try again." Nothing changes.
+   - Result:
+9. **A file in use.** In PowerShell, in the 0.5.0 copy's folder, run `$f = [IO.File]::Open("$PWD\LiveWallpaper.deps.json", 'Open', 'Read', 'Read')` to hold a file open. Then choose **Update** in the app. Afterwards, run `$f.Close()`.
+   - Expected: "A file was in use, so the update was undone. …" The 0.5.0 copy still works and still shows 0.5.0, the wallpaper comes back, and there's no `.update` folder.
+   - Result:
+10. **Check when the app opens.** Turn on **Check when the app opens** in the 0.5.0 copy, close the window and open it again.
+    - Expected: a banner at the top says "Live Wallpaper 0.5.1 is available." **View** opens Settings with the update shown. With the switch off, no banner appears and the log shows no `event=checked` line.
+    - Result:
+11. **Start with Windows from an older folder.** If **Start with Windows** was set up from a v0.3 or v0.4 folder, turn it off and on once in the updated build, so it points at this folder.
+    - Result:
+
+**If an updated build ever fails to start:** close any Live Wallpaper windows. In the app folder, copy everything from `.update\backup` back into the app folder, replacing files, then delete the `.update` folder and run **LiveWallpaper.exe**.

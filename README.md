@@ -17,6 +17,16 @@ Nothing yet. Each behaviour is listed here only after it has been checked on a r
 1. Download the latest zip from [Releases](https://github.com/noahfgarrett/live-wallpaper/releases) (pre-releases are untested test builds).
 2. Unzip it anywhere and run **LiveWallpaper.exe**. The build isn't signed, so Windows SmartScreen will warn you on first launch: choose **More info → Run anyway**.
 
+### Updating
+
+Open **Settings → Updates** and choose **Check for updates**. If a newer build is out, choose **Update**. The app downloads it, checks it against the release's checksum, swaps its files in the folder it runs from, and restarts. Your library, settings, wallpaper and **Start with Windows** stay as they were.
+
+- **Check when the app opens** (off by default) looks for a newer build each time you open the window. Otherwise the app never goes online by itself.
+- **Get test builds** (on by default) also offers pre-releases.
+- Builds before 0.5.0 can't update themselves, so download 0.5.0 by hand once.
+- The app folder must be somewhere you can write to (not Program Files).
+- If an update can't finish, it undoes itself, and the previous build keeps working. If the new build ever fails to start, your previous files are in the `.update\backup` folder next to `LiveWallpaper.exe`. Copy them back over the app folder (see [the checklist](docs/windows-test-checklist.md#in-app-updater)).
+
 ## Using it
 
 - **Library:** choose **Import images**, or drop photos onto the window. Each image is copied into the library; your original file is never changed or deleted.

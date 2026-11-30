@@ -44,7 +44,7 @@ For one 1080p monitor showing a still image with snow, these are the targets. Th
 - Leaving orphan windows or processes, or a black/garbled desktop after exit or crash.
 - Noticeable CPU/GPU/battery drain; unbounded memory growth; per-frame GC churn.
 - Snow that looks like identical white dots sliding straight down.
-- Any network traffic the user didn't explicitly trigger.
+- Any network traffic the user didn't explicitly trigger. (The in-app updater checks GitHub only when asked, or when the app opens if the user turns that on; see [the updater design](2026-11-20-in-app-updater-design.md).)
 - UI controls that look functional but do nothing.
 
 ## 3. Constraints
