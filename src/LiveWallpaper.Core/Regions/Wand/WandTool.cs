@@ -120,7 +120,9 @@ public sealed class WandTool
     public void CancelStroke() => Update(() => _stroke = null);
 
     /// <summary>
-    /// Starts a click or brush stroke at a screen point and floods from it. Does nothing unless the wand is on and available.
+    /// Starts a click or brush stroke at a screen point and floods from it. Does nothing unless the wand is on and
+    /// available, or when the press is outside the part of the photo the desktop shows (such as on the bars beside
+    /// the photo). Later samples of the stroke that go past the photo's edge are moved onto its edge pixel.
     /// </summary>
     /// <param name="view">How the image is shown, for mapping this and later pointer positions onto it.</param>
     /// <param name="desktopVisible">The part of the photo visible on the desktop, in image coordinates: floods stay inside it.</param>
@@ -135,6 +137,10 @@ public sealed class WandTool
         }
         var limit = PixelRect.From(desktopVisible, image.Width, image.Height);
         var startImage = view.ToImage(screen);
+        if (!IsInside(startImage, limit, image))
+        {
+            return;
+        }
         Update(() =>
         {
             var stroke = new WandStroke(image, WandGrab.ThresholdFor(_tolerancePct), limit);
@@ -178,6 +184,16 @@ public sealed class WandTool
         var request = new WandGrabRequest(active.Stroke.Grab, active.StartImage, active.IsRemove, active.IsNewRegion, growPx, active.Limit);
         Update(() => _stroke = null);
         return request;
+    }
+
+    // Whether the normalized image point lies on a work pixel inside the limit, without clamping onto the image.
+    private static bool IsInside(RegionPoint imagePoint, PixelRect limit, WandImage image)
+    {
+        var x = Math.Floor(imagePoint.X * image.Width);
+        var y = Math.Floor(imagePoint.Y * image.Height);
+        // NaN fails every comparison, so it is outside.
+        return x >= Math.Max(0, limit.Left) && x < Math.Min(image.Width, limit.Right)
+            && y >= Math.Max(0, limit.Top) && y < Math.Min(image.Height, limit.Bottom);
     }
 
     // Applies a change and raises Changed once if anything observable changed.

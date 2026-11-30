@@ -255,18 +255,46 @@ public sealed class WandToolTests
     }
 
     [Fact]
-    public void Stroke_ClampsAPressPastTheImageEdgeOntoTheEdgePixel()
+    public void Stroke_PressPastTheImageEdge_DoesNothing()
     {
         var tool = OnTool(Stripes());
-        // The image ends at screen x 100; x 130 clamps to work pixel 99, in the stripe x 90-99.
+        // The image ends at screen x 100; x 130 is on the bar beside it.
         var view = new RegionView(new RectangleF(0, 0, 100, 100), new Size(200, 100), 1);
 
         tool.BeginStroke(view, NormalizedRect.Unit, new RegionPoint(130, 50), isRemove: false, isNewRegion: false);
+
+        Assert.Null(tool.LiveGrab);
+        Assert.Null(tool.EndStroke(isWindTab: false));
+    }
+
+    [Fact]
+    public void Stroke_PressOnThePartTheDesktopDoesNotShow_DoesNothing()
+    {
+        var tool = OnTool(Plain());
+
+        tool.BeginStroke(FullView, new NormalizedRect(0.25, 0, 0.75, 1), new RegionPoint(90, 50), isRemove: false, isNewRegion: false);
+
+        Assert.Null(tool.LiveGrab);
+        Assert.Null(tool.EndStroke(isWindTab: false));
+    }
+
+    [Fact]
+    public void Stroke_DraggedPastTheImageEdge_ClampsOntoTheEdgePixel()
+    {
+        var tool = OnTool(Stripes());
+        var view = new RegionView(new RectangleF(0, 0, 100, 100), new Size(200, 100), 1);
+        tool.BeginStroke(view, NormalizedRect.Unit, new RegionPoint(95, 50), isRemove: false, isNewRegion: false);
+        Assert.NotNull(tool.LiveGrab);
+
+        // From the stripe x 90-99 out onto the bar: the samples past the edge clamp to work pixel 99, so the stroke
+        // goes on (here, re-sampling the stripe it already has) instead of ending.
+        tool.ExtendStroke(new RegionPoint(130, 20));
 
         var grab = tool.LiveGrab;
         Assert.NotNull(grab);
         Assert.Equal(1000, grab.Count);
         Assert.All(SetPixels(grab), p => Assert.InRange(p.X, 90, 99));
+        Assert.NotNull(tool.EndStroke(isWindTab: false));
     }
 
     [Fact]
