@@ -19,7 +19,7 @@ public static class LightFinder
     private const double MinSeparationPx = 2;
     private const double BlobFraction = 0.5;
     private const int PeakHalfWindow = 2;
-    private const int MinMeasureHalfWindow = 3;
+    private const float DescentTolerance = 0.02f;
     private const byte MaskThreshold = 128;
     private const int SeedQuantum = 2048;
 
@@ -69,7 +69,8 @@ public static class LightFinder
         var maxRadius = Lerp(4, 14, s) * scale;
         var boxRadius = (int)Math.Round(BoxRadiusAtReference * scale);
         var minSeparation = Math.Max(MinSeparationPx, MinSeparationAtReference * scale);
-        var measureLimit = Math.Max(MinMeasureHalfWindow, (int)Math.Ceiling(maxRadius) + 1);
+        // A bulb of radius <= Rmax reaches at most one diameter from its peak (a flat top's peak sits on its edge).
+        var measureReach = (2 * (int)Math.Ceiling(maxRadius)) + 1;
 
         if (!TryFindMaskBounds(mask, width, height, out var scanX0, out var scanY0, out var scanX1, out var scanY1))
         {
@@ -78,7 +79,7 @@ public static class LightFinder
 
         // Luminance and the summed-area table only cover the scanned area plus what the box blur and the radius
         // measurement can reach, so small regions on a big photo stay cheap.
-        var margin = boxRadius + measureLimit + 2;
+        var margin = boxRadius + measureReach + 2;
         var areaX0 = Math.Max(0, scanX0 - margin);
         var areaY0 = Math.Max(0, scanY0 - margin);
         var areaX1 = Math.Min(width, scanX1 + margin);
@@ -103,28 +104,28 @@ public static class LightFinder
         var bulbs = new List<Bulb>();
         var cell = Math.Max(1, (int)Math.Ceiling(minSeparation));
         var grid = new SeparationGrid(width, height, cell, minSeparation);
-        var centres = new SeparationGrid(width, height, cell, minSeparation);
+        var claimed = new byte[luminance.Length];
+        var queue = new List<int>();
         foreach (var peak in peaks)
         {
-            if (!grid.TryAdd(peak.X, peak.Y))
+            // A peak inside an earlier bulb's (or too-large blob's) measured area is a tied twin of it.
+            if (claimed[((peak.Y - area.Y) * area.Width) + peak.X - area.X] != 0 || grid.Conflicts(peak.X, peak.Y))
             {
                 continue;
             }
             var background = BoxAverage(table, area, peak.X, peak.Y, boxRadius);
-            if (TryMeasure(luminance, area, peak, background, maxRadius, measureLimit, out var cx, out var cy, out var radius))
+            var isBulb = TryMeasure(luminance, claimed, queue, area, peak, background, measureReach, out var cx, out var cy, out var radius);
+            if (!isBulb)
             {
-                var colourX = Math.Clamp((int)Math.Floor(cx), 0, width - 1);
-                var colourY = Math.Clamp((int)Math.Floor(cy), 0, height - 1);
-                // A flat-topped bulb can have several tied peaks that all measure to the same blob: keep one.
-                if (!centres.TryAdd(colourX, colourY))
-                {
-                    continue;
-                }
-                bulbs.Add(MakeBulb(bgra, width, height, stride, colourX, colourY, (float)cx, (float)cy, (float)radius));
-                if (bulbs.Count >= MaxBulbs)
-                {
-                    break;
-                }
+                continue;
+            }
+            grid.Add(peak.X, peak.Y);
+            var colourX = Math.Clamp((int)Math.Floor(cx), 0, width - 1);
+            var colourY = Math.Clamp((int)Math.Floor(cy), 0, height - 1);
+            bulbs.Add(MakeBulb(bgra, width, height, stride, colourX, colourY, (float)cx, (float)cy, (float)Math.Min(maxRadius, radius)));
+            if (bulbs.Count >= MaxBulbs)
+            {
+                break;
             }
         }
         return bulbs.Count == 0 ? LightList.Empty : new LightList(bulbs);
@@ -255,58 +256,70 @@ public static class LightFinder
     }
 
     /// <summary>
-    /// Measures a bulb as the pixels above B + 0.5 × (L − B) around the peak. It starts with the spec's 7 × 7 window and,
-    /// while the bright area still touches the window's border (so the window cannot see all of it), re-centres on the
-    /// bright area's centroid and widens the window by one. It stops widening at Rmax + 1: a blob still touching then is
-    /// bigger than Rmax and is not a bulb at this sensitivity (a lit window, not a lantern).
+    /// Measures a bulb as the pixels above B + 0.5 × (L − B) that connect to the peak (8-connected) without rising
+    /// (beyond a small noise tolerance) on the way down. Bulbs only a few pixels apart, separated by a saddle, stay
+    /// separate, and the measured set is the bulb's own. Growth is bounded to <paramref name="reach"/> pixels from the
+    /// peak: a set that gets there is bigger than Rmax and is not a bulb at this sensitivity (a lit window, not a
+    /// lantern), so it is excluded rather than clamped. Every pixel reached is marked in <paramref name="claimed"/> so
+    /// the other tied peaks of the same blob are skipped. Radius is the equivalent circle of the set, at least 1.
     /// </summary>
     private static bool TryMeasure(
-        float[] luminance, Area area, Peak peak, float background, double maxRadius, int measureLimit,
+        float[] luminance, byte[] claimed, List<int> queue, Area area, Peak peak, float background, int reach,
         out double centreX, out double centreY, out double radius)
     {
+        const byte Queued = 2;
         var threshold = background + (BlobFraction * (peak.Luminance - background));
-        var cx = peak.X - area.X;
-        var cy = peak.Y - area.Y;
-        for (var half = MinMeasureHalfWindow; half <= measureLimit; half++)
+        var px = peak.X - area.X;
+        var py = peak.Y - area.Y;
+        queue.Clear();
+        var start = (py * area.Width) + px;
+        queue.Add(start);
+        claimed[start] |= Queued;
+        var sumX = 0L;
+        var sumY = 0L;
+        var isTooLarge = false;
+        for (var head = 0; head < queue.Count && !isTooLarge; head++)
         {
-            var count = 0;
-            var sumX = 0L;
-            var sumY = 0L;
-            var touchesBorder = false;
-            var y0 = Math.Max(0, cy - half);
-            var y1 = Math.Min(area.Height - 1, cy + half);
-            var x0 = Math.Max(0, cx - half);
-            var x1 = Math.Min(area.Width - 1, cx + half);
-            for (var y = y0; y <= y1; y++)
+            var index = queue[head];
+            var x = index % area.Width;
+            var y = index / area.Width;
+            sumX += x;
+            sumY += y;
+            var ceiling = luminance[index] + DescentTolerance;
+            for (var ny = Math.Max(0, y - 1); ny <= Math.Min(area.Height - 1, y + 1); ny++)
             {
-                for (var x = x0; x <= x1; x++)
+                for (var nx = Math.Max(0, x - 1); nx <= Math.Min(area.Width - 1, x + 1); nx++)
                 {
-                    if (luminance[(y * area.Width) + x] < threshold)
+                    var n = (ny * area.Width) + nx;
+                    if ((claimed[n] & Queued) != 0 || luminance[n] < threshold || luminance[n] > ceiling)
                     {
                         continue;
                     }
-                    count++;
-                    sumX += x;
-                    sumY += y;
-                    touchesBorder |= Math.Abs(x - cx) == half || Math.Abs(y - cy) == half;
+                    if (Math.Abs(nx - px) > reach || Math.Abs(ny - py) > reach)
+                    {
+                        isTooLarge = true;
+                        continue;
+                    }
+                    claimed[n] |= Queued;
+                    queue.Add(n);
                 }
             }
-
-            // The peak itself is always above the threshold, so count is at least 1.
-            var meanX = (double)sumX / count;
-            var meanY = (double)sumY / count;
-            if (!touchesBorder)
-            {
-                centreX = area.X + meanX + 0.5;
-                centreY = area.Y + meanY + 0.5;
-                radius = Math.Min(maxRadius, Math.Max(1, Math.Sqrt(count / Math.PI)));
-                return true;
-            }
-            cx = (int)Math.Round(meanX);
-            cy = (int)Math.Round(meanY);
         }
-        centreX = centreY = radius = 0;
-        return false;
+
+        var count = queue.Count;
+        foreach (var index in queue)
+        {
+            claimed[index] = 1;
+        }
+        if (isTooLarge)
+        {
+            centreX = centreY = radius = 0;
+            return false;
+        }
+        centreX = area.X + ((double)sumX / count) + 0.5;
+        centreY = area.Y + ((double)sumY / count) + 0.5;
+        radius = Math.Max(1, Math.Sqrt(count / Math.PI));
+        return true;
     }
 
     private static Bulb MakeBulb(ReadOnlySpan<byte> bgra, int width, int height, int stride, int px, int py, float cx, float cy, float radius)
@@ -375,8 +388,8 @@ public static class LightFinder
             Array.Fill(_head, -1);
         }
 
-        /// <summary>Adds the point unless an earlier one is closer than the separation.</summary>
-        public bool TryAdd(int x, int y)
+        /// <summary>True when an added point is closer than the separation.</summary>
+        public bool Conflicts(int x, int y)
         {
             var column = x / _cell;
             var row = y / _cell;
@@ -390,16 +403,20 @@ public static class LightFinder
                         var dy = _points[i].Y - y;
                         if ((dx * dx) + (dy * dy) < _minSquared)
                         {
-                            return false;
+                            return true;
                         }
                     }
                 }
             }
-            var slot = (row * _columns) + column;
+            return false;
+        }
+
+        public void Add(int x, int y)
+        {
+            var slot = ((y / _cell) * _columns) + (x / _cell);
             _next.Add(_head[slot]);
             _points.Add((x, y));
             _head[slot] = _points.Count - 1;
-            return true;
         }
     }
 }

@@ -67,6 +67,22 @@ public sealed class LightFinderTests
             }
         }
 
+        /// <summary>A round bulb with a single bright centre and a soft edge (half-contrast radius about 1.8 px), blended in with max.</summary>
+        public void SoftDot(int cx, int cy)
+        {
+            const double Sigma = 1.5;
+            for (var y = cy - 6; y <= cy + 6; y++)
+            {
+                for (var x = cx - 6; x <= cx + 6; x++)
+                {
+                    var value = Math.Exp(-(((x - cx) * (x - cx)) + ((y - cy) * (y - cy))) / (2 * Sigma * Sigma));
+                    var i = ((y * W) + x) * 4;
+                    var level = (byte)Math.Max(Pixels[i], Math.Round(value * 255));
+                    Set(x, y, level, level, level);
+                }
+            }
+        }
+
         public LightList Find(RegionSet regions, double sensitivityPct) =>
             LightFinder.Find(Pixels, W, H, Stride, regions, sensitivityPct);
     }
@@ -120,6 +136,53 @@ public sealed class LightFinderTests
 
         Assert.Empty(image.Find(WholeImage, 0).Bulbs);
         Assert.Single(image.Find(WholeImage, 100).Bulbs);
+    }
+
+    [Fact]
+    public void Find_RowOfEightBulbsFourPixelsApart_AllFoundSeparately()
+    {
+        var image = new TestImage(Width, Height);
+        for (var i = 0; i < 8; i++)
+        {
+            image.SoftDot(300 + (i * 4), 500);
+        }
+
+        var list = image.Find(WholeImage, 50);
+
+        Assert.Equal(8, list.Bulbs.Count);
+        for (var i = 0; i < 8; i++)
+        {
+            Assert.Contains(list.Bulbs, b =>
+            {
+                var (bx, by) = Px(b, Width, Height);
+                return Math.Abs(bx - (300 + (i * 4) + 0.5)) <= 1 && Math.Abs(by - 500.5) <= 1;
+            });
+        }
+        Assert.All(list.Bulbs, b => Assert.True(b.Radius * Height <= 3, $"radius {b.Radius * Height:F2} px"));
+    }
+
+    [Fact]
+    public void Find_ChainOfSixBulbsAtLowSensitivity_AllFound()
+    {
+        var image = new TestImage(Width, Height);
+        for (var i = 0; i < 6; i++)
+        {
+            image.SoftDot(300 + (i * 4), 500);
+        }
+
+        Assert.Equal(6, image.Find(WholeImage, 0).Bulbs.Count);
+    }
+
+    [Fact]
+    public void Find_TwoBulbsThreePixelsApartWithADip_BothFound()
+    {
+        var image = new TestImage(Width, Height);
+        image.Disc(400, 500, 0, 1.0);
+        image.Disc(403, 500, 0, 1.0);
+        image.Disc(401, 500, 0, 0.6);
+        image.Disc(402, 500, 0, 0.6);
+
+        Assert.Equal(2, image.Find(WholeImage, 50).Bulbs.Count);
     }
 
     [Fact]
