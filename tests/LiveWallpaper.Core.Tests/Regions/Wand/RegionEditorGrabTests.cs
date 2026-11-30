@@ -500,6 +500,27 @@ public sealed class RegionEditorGrabTests
     }
 
     [Fact]
+    public void AddingToOneEndOfAHairlineNeck_KeepsTheFarEndInTheSameRegion()
+    {
+        // Two squares joined by a neck so thin it rasterizes to no pixels: the region's pixels are two pieces, and
+        // the larger one is far from the grab.
+        RegionPoint[] dumbbell =
+        [
+            new(0.05, 0.3), new(0.35, 0.3), new(0.35, 0.4997), new(0.6, 0.4997), new(0.6, 0.4), new(0.8, 0.4),
+            new(0.8, 0.6), new(0.6, 0.6), new(0.6, 0.5003), new(0.35, 0.5003), new(0.35, 0.7), new(0.05, 0.7),
+        ];
+        var editor = Editor(RegionEditMode.Flow, new Region(dumbbell) { Flow = RegionFlow });
+
+        var outcome = editor.ApplyGrab(Add(Disc(0.82 * Px, 0.5 * Px, 20), new(0.82, 0.5)));
+
+        Assert.IsType<GrabOutcome.Applied>(outcome);
+        var region = Assert.Single(editor.State.Regions);
+        Assert.Equal(RegionFlow, region.Flow);
+        AssertKeptInCyclicOrder(region.Points, dumbbell.Where(p => p.X < 0.7).ToArray());
+        Assert.True(BoundsPx(region).Right > (0.82 * Px) + 15, "The grab was not added.");
+    }
+
+    [Fact]
     public void AddingABump_KeepsTheHandCornersOnTheFarSide()
     {
         var editor = Editor(RegionEditMode.Free, new Region(HandEdited));
