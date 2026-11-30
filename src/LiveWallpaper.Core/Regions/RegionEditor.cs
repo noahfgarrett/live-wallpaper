@@ -1,5 +1,4 @@
 using LiveWallpaper.Core.Models;
-using LiveWallpaper.Core.Water;
 
 namespace LiveWallpaper.Core.Regions;
 
@@ -45,6 +44,7 @@ public sealed class RegionEditor
 
     private readonly History<RegionSet> _history;
     private readonly double _imageAspect;
+    private readonly RegionPoint _defaultFlow;
     private RegionSet _working;
     private RegionView? _view;
     private Drag? _drag;
@@ -52,8 +52,14 @@ public sealed class RegionEditor
     private Ghost? _ghost;
     private bool _enabled = true;
 
-    /// <summary><paramref name="imageAspect"/> is the source image's width over its height, for clamping flow arrows.</summary>
-    public RegionEditor(RegionSet initial, RegionEditMode mode = RegionEditMode.Free, double imageAspect = 1)
+    /// <param name="initial">The regions to start from.</param>
+    /// <param name="mode">How regions are edited.</param>
+    /// <param name="imageAspect">The source image's width over its height, for clamping flow arrows.</param>
+    /// <param name="defaultFlow">
+    /// The arrow a region added in <see cref="RegionEditMode.Flow"/> starts with (see <see cref="EffectRules.DefaultFlowFor"/>);
+    /// null gives <see cref="EffectRules.DefaultFlow"/>.
+    /// </param>
+    public RegionEditor(RegionSet initial, RegionEditMode mode = RegionEditMode.Free, double imageAspect = 1, RegionPoint? defaultFlow = null)
     {
         if (!double.IsFinite(imageAspect) || imageAspect <= 0)
         {
@@ -61,6 +67,7 @@ public sealed class RegionEditor
         }
         Mode = mode;
         _imageAspect = imageAspect;
+        _defaultFlow = defaultFlow ?? EffectRules.DefaultFlow;
         _history = new History<RegionSet>(initial);
         _working = initial;
     }
@@ -180,7 +187,7 @@ public sealed class RegionEditor
                 _working = MapRegion(arrow.Region, r =>
                 {
                     var centroid = Centroid(r);
-                    return r with { Flow = WaterModel.ClampArrow(new RegionPoint(head.X - centroid.X, head.Y - centroid.Y), _imageAspect) };
+                    return r with { Flow = ArrowModel.ClampArrow(new RegionPoint(head.X - centroid.X, head.Y - centroid.Y), _imageAspect) };
                 });
                 _dragChanged = true;
                 Raise();
@@ -251,7 +258,7 @@ public sealed class RegionEditor
         var quad = RegionGeometry.CreateQuad(Visible);
         if (Mode == RegionEditMode.Flow)
         {
-            quad = quad with { Flow = EffectRules.DefaultFlow };
+            quad = quad with { Flow = _defaultFlow };
         }
         _working = _working with { Regions = [.. _working.Regions, quad] };
         SelectedRegion = _enabled ? _working.Regions.Count - 1 : null;

@@ -16,6 +16,15 @@ public enum EffectKind
 
     [JsonStringEnumMemberName("water")]
     Water,
+
+    [JsonStringEnumMemberName("wind")]
+    Wind,
+
+    [JsonStringEnumMemberName("lights")]
+    Lights,
+
+    [JsonStringEnumMemberName("sparkle")]
+    Sparkle,
 }
 
 public sealed class EffectKindJsonConverter() : JsonStringEnumConverter<EffectKind>(namingPolicy: null, allowIntegerValues: false);

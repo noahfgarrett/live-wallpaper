@@ -1,4 +1,5 @@
 using System.Drawing;
+using LiveWallpaper.Core.Lights;
 using LiveWallpaper.Core.Models;
 using LiveWallpaper.Core.Regions;
 using LiveWallpaper.Rendering;
@@ -55,7 +56,7 @@ public sealed class SceneTests
     }
 
     [Fact]
-    public void Scene_AllFourEffectsOff_FrameEqualsBackground()
+    public void Scene_AllSevenOff_FrameEqualsBackground()
     {
         WindowsOnly.Require();
         using var gpu = GpuDevice.Create(useWarp: true);
@@ -71,8 +72,16 @@ public sealed class SceneTests
         scene.Effects.Add(new RainEffect(gpu, 7));
         scene.Effects.Add(new GlassEffect(gpu));
         scene.Effects.Add(new WaterEffect(gpu));
+        scene.Effects.Add(new WindEffect(gpu, 7));
+        var lights = new LightsEffect(gpu, 7);
+        lights.SetLights(new LightList([new Bulb(0.5f, 0.5f, 0.01f, 1, 1, 1, 1)]));
+        scene.Effects.Add(lights);
+        scene.Effects.Add(new SparkleEffect(gpu, 7));
         scene.SetRegions(EffectKind.Glass, new RegionSet([RegionGeometry.CreateQuad()], Invert: false, FeatherPct: 0));
         scene.SetRegions(EffectKind.Water, new RegionSet([RegionGeometry.CreateQuad() with { Flow = EffectRules.DefaultFlow }], Invert: false, FeatherPct: 0));
+        scene.SetRegions(EffectKind.Wind, new RegionSet([RegionGeometry.CreateQuad() with { Flow = EffectRules.DefaultFlow }], Invert: false, FeatherPct: 0));
+        scene.SetRegions(EffectKind.Lights, new RegionSet([RegionGeometry.CreateQuad()], Invert: false, FeatherPct: 0));
+        scene.SetRegions(EffectKind.Sparkle, new RegionSet([RegionGeometry.CreateQuad()], Invert: false, FeatherPct: 0));
 
         for (var i = 1; i <= Frames; i++)
         {
@@ -171,14 +180,72 @@ public sealed class SceneTests
         using var target = new OffscreenTarget(gpu, Target);
         using var scene = CreateScene(gpu, background);
         var drawn = new List<EffectKind>();
-        foreach (var kind in new[] { EffectKind.Glass, EffectKind.Snow, EffectKind.Water, EffectKind.Rain })
+        foreach (var kind in new[] { EffectKind.Glass, EffectKind.Sparkle, EffectKind.Snow, EffectKind.Lights, EffectKind.Water, EffectKind.Rain, EffectKind.Wind })
         {
             scene.Effects.Add(new RecordingEffect(kind, needsFrameCopy: kind == EffectKind.Glass, drawn));
         }
 
         scene.Render(target.View, Target);
 
-        Assert.Equal([EffectKind.Water, EffectKind.Rain, EffectKind.Snow, EffectKind.Glass], drawn);
+        Assert.Equal([EffectKind.Wind, EffectKind.Water, EffectKind.Lights, EffectKind.Sparkle, EffectKind.Rain, EffectKind.Snow, EffectKind.Glass], drawn);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void Render_GivesTheWindFieldToLaterEffects_OnlyWhenWindDrew(bool isWindOn, bool expected)
+    {
+        WindowsOnly.Require();
+        using var gpu = GpuDevice.Create(useWarp: true);
+        using var background = new ImageQuadRenderer(gpu);
+        using var target = new OffscreenTarget(gpu, Target);
+        using var scene = CreateScene(gpu, background);
+        var lights = new RecordingEffect(EffectKind.Lights, needsFrameCopy: false, []);
+        var wind = new WindEffect(gpu, 7);
+        wind.Apply(new WindSettings(Enabled: isWindOn));
+        scene.Effects.Add(lights);
+        scene.Effects.Add(wind);
+        scene.SetRegions(EffectKind.Wind, new RegionSet([RegionGeometry.CreateQuad() with { Flow = EffectRules.DefaultFlow }], Invert: false, FeatherPct: 0));
+
+        scene.Update(new FrameTime(1.0 / 60, 1.0 / 60), Target);
+        scene.Render(target.View, Target);
+
+        Assert.Equal(expected, lights.HadWind);
+    }
+
+    [Fact]
+    public void Render_LeavesNoShaderViewsBound()
+    {
+        WindowsOnly.Require();
+        using var gpu = GpuDevice.Create(useWarp: true);
+        using var background = new ImageQuadRenderer(gpu);
+        using var target = new OffscreenTarget(gpu, Target);
+        using var scene = CreateScene(gpu, background);
+        var wind = new WindEffect(gpu, 7);
+        wind.Apply(new WindSettings(Enabled: true));
+        var lights = new LightsEffect(gpu, 7);
+        lights.Apply(new LightsSettings(Enabled: true));
+        lights.SetLights(new LightList([new Bulb(0.5f, 0.5f, 0.01f, 1, 1, 1, 1)]));
+        var sparkle = new SparkleEffect(gpu, 7);
+        sparkle.Apply(new SparkleSettings(Enabled: true));
+        scene.Effects.Add(wind);
+        scene.Effects.Add(lights);
+        scene.Effects.Add(sparkle);
+        scene.SetRegions(EffectKind.Wind, new RegionSet([RegionGeometry.CreateQuad() with { Flow = EffectRules.DefaultFlow }], Invert: false, FeatherPct: 0));
+
+        scene.Update(new FrameTime(1.0 / 60, 1.0 / 60), Target);
+        scene.Render(target.View, Target);
+        var vertex = new ID3D11ShaderResourceView[4];
+        var pixel = new ID3D11ShaderResourceView[4];
+        gpu.Context.VSGetShaderResources(0, 4, vertex);
+        gpu.Context.PSGetShaderResources(0, 4, pixel);
+        var bound = vertex.Concat(pixel).Count(view => view is not null);
+        foreach (var view in vertex.Concat(pixel))
+        {
+            view?.Dispose();
+        }
+
+        Assert.Equal(0, bound);
     }
 
     [Fact]
@@ -237,6 +304,8 @@ public sealed class SceneTests
 
         public bool HadFrame { get; private set; }
 
+        public bool HadWind { get; private set; }
+
         public void SetGeometry(RegionSet regions, RectangleF imageBounds, Size targetPixels) => GeometryCalls++;
 
         public void Update(in FrameTime time, Size targetPixels)
@@ -247,6 +316,7 @@ public sealed class SceneTests
         {
             drawn.Add(kind);
             HadFrame = inputs.Frame is not null;
+            HadWind = inputs.Wind is not null;
         }
 
         public void Dispose()

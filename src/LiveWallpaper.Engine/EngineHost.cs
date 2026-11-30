@@ -7,6 +7,7 @@ using LiveWallpaper.Core.Diagnostics;
 using LiveWallpaper.Core.Geometry;
 using LiveWallpaper.Core.Ipc;
 using LiveWallpaper.Core.Library;
+using LiveWallpaper.Core.Lights;
 using LiveWallpaper.Core.Models;
 using LiveWallpaper.Core.Rendering;
 using LiveWallpaper.Core.Settings;
@@ -38,6 +39,10 @@ public sealed class EngineHost
     private readonly LibraryStore _library = new(AppPaths.LibraryDirectory, TimeProvider.System);
     private readonly AttachRetryPolicy _retry = new();
     private readonly List<ActiveWallpaper> _wallpapers = [];
+    private readonly Dictionary<Guid, LightsDetector> _lightsDetectors = [];
+    // Bulbs found before a rebuild, by photo, regions and Sensitivity, so a rebuild shows them at once instead of going
+    // dark until a new detection finishes. Kept to the keys the latest build uses. Engine UI thread only.
+    private readonly Dictionary<LightsKey, LightList> _lightsFound = [];
     private readonly ConcurrentQueue<PendingRequest> _requests = new();
     private readonly EngineDiagnostics _diagnostics = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
@@ -50,6 +55,8 @@ public sealed class EngineHost
     private volatile bool _stopping;
     private bool _paused;
     private bool _needsPresent;
+    // Set by a detection worker when it publishes a new bulb list; the next frame presents it even if nothing animates.
+    private int _lightsPublished;
     private bool _onBattery;
     private double _lastFrameSeconds;
     private double _lastPowerCheckSeconds = double.NegativeInfinity;
@@ -153,6 +160,10 @@ public sealed class EngineHost
     private TimeSpan? OnFrame()
     {
         ProcessRequests();
+        if (Interlocked.Exchange(ref _lightsPublished, 0) != 0)
+        {
+            _needsPresent = true;
+        }
 
         var now = _clock.Elapsed.TotalSeconds;
         var dt = Math.Clamp(now - _lastFrameSeconds, 0, MaxFrameDeltaSeconds);
@@ -283,6 +294,43 @@ public sealed class EngineHost
                 }
                 _needsPresent = true;
                 return new Ok();
+            case UpdateWind update:
+                if (!update.Wind.IsValid)
+                {
+                    return new Failed("Wind settings must be between 0 and 100%.");
+                }
+                foreach (var wallpaper in _wallpapers.Where(w => w.ItemId == update.LibraryItemId))
+                {
+                    wallpaper.Wind.Apply(update.Wind);
+                }
+                _needsPresent = true;
+                return new Ok();
+            case UpdateLights update:
+                if (!update.Lights.IsValid)
+                {
+                    return new Failed("Lights settings must be between 0 and 100%.");
+                }
+                foreach (var wallpaper in _wallpapers.Where(w => w.ItemId == update.LibraryItemId))
+                {
+                    wallpaper.Lights.Apply(update.Lights);
+                }
+                if (_lightsDetectors.TryGetValue(update.LibraryItemId, out var lightsDetector))
+                {
+                    lightsDetector.Apply(update.Lights);
+                }
+                _needsPresent = true;
+                return new Ok();
+            case UpdateSparkle update:
+                if (!update.Sparkle.IsValid)
+                {
+                    return new Failed("Sparkle settings must be between 0 and 100%.");
+                }
+                foreach (var wallpaper in _wallpapers.Where(w => w.ItemId == update.LibraryItemId))
+                {
+                    wallpaper.Sparkle.Apply(update.Sparkle);
+                }
+                _needsPresent = true;
+                return new Ok();
             case UpdateRegions update:
                 if (!EffectRules.IsValid(update.Effect, update.Regions))
                 {
@@ -291,6 +339,10 @@ public sealed class EngineHost
                 foreach (var wallpaper in _wallpapers.Where(w => w.ItemId == update.LibraryItemId))
                 {
                     wallpaper.Scene.SetRegions(update.Effect, update.Regions);
+                }
+                if (update.Effect == EffectKind.Lights && _lightsDetectors.TryGetValue(update.LibraryItemId, out var regionsDetector))
+                {
+                    regionsDetector.SetRegions(update.Regions);
                 }
                 _needsPresent = true;
                 return new Ok();
@@ -523,6 +575,7 @@ public sealed class EngineHost
         {
             AttachAndShow(image);
         }
+        StartLightsDetection(library);
         _needsPresent = true;
         _retry.RecordBuild(_wallpapers.Count > 0 ? BuildOutcome.Shown : BuildOutcome.AttachFailed);
         Log.Info("engine", $"event=built wallpapers={_wallpapers.Count} prepared={prepared.Count}");
@@ -591,6 +644,18 @@ public sealed class EngineHost
             scene.Effects.Add(water);
             water.Apply(image.Item.Water.Settings);
             scene.SetRegions(EffectKind.Water, image.Item.Water.Regions);
+            var wind = new WindEffect(_gpu, seed ^ 0x85ebca6b);
+            scene.Effects.Add(wind);
+            wind.Apply(image.Item.Wind.Settings);
+            scene.SetRegions(EffectKind.Wind, image.Item.Wind.Regions);
+            var lights = new LightsEffect(_gpu, seed ^ 0xc2b2ae35);
+            scene.Effects.Add(lights);
+            lights.Apply(image.Item.Lights.Settings);
+            scene.SetRegions(EffectKind.Lights, image.Item.Lights.Regions);
+            var sparkle = new SparkleEffect(_gpu, seed ^ 0x27d4eb2f);
+            scene.Effects.Add(sparkle);
+            sparkle.Apply(image.Item.Sparkle.Settings);
+            scene.SetRegions(EffectKind.Sparkle, image.Item.Sparkle.Regions);
 
             window = WallpaperWindow.Create();
             DesktopHost.Attach(window.Handle, _plan, image.Monitor.Bounds);
@@ -599,7 +664,7 @@ public sealed class EngineHost
             scene.Update(new FrameTime(0, _clock.Elapsed.TotalSeconds), target);
             scene.Render(surface.BackBuffer, target);
             surface.Present(0);
-            _wallpapers.Add(new ActiveWallpaper(image.Monitor, image.Item.Id, window, surface, scene, snow, rain, glass, water));
+            _wallpapers.Add(new ActiveWallpaper(image.Monitor, image.Item.Id, window, surface, scene, snow, rain, glass, water, wind, lights, sparkle));
             Log.Info("engine", $"event=shown monitor=\"{image.Monitor.DeviceName}\" size={target.Width}x{target.Height} flip={surface.UsesFlipModel}");
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -618,8 +683,53 @@ public sealed class EngineHost
         }
     }
 
+    /// <summary>
+    /// One detector per library item on screen, shared by every monitor showing it. Bulbs found before the rebuild for the
+    /// same photo, regions and Sensitivity are shown at once. Otherwise the first detection starts here, on a worker, so
+    /// building never waits on it; the bulbs appear when it finishes.
+    /// </summary>
+    private void StartLightsDetection(IReadOnlyList<LibraryItem> library)
+    {
+        var used = new HashSet<LightsKey>();
+        foreach (var shown in _wallpapers.GroupBy(w => w.ItemId))
+        {
+            var item = library.FirstOrDefault(i => i.Id == shown.Key);
+            if (item is null)
+            {
+                continue;
+            }
+            var targets = shown.Select(w => w.Lights).ToList();
+            var key = new LightsKey(_library.ImagePath(item), item.Lights.Regions, item.Lights.Settings.SensitivityPct);
+            used.Add(key);
+            var known = _lightsFound.GetValueOrDefault(key);
+            _lightsDetectors.Add(item.Id, new LightsDetector(item.Id, key.ImagePath, item.Lights, targets, known, OnLightsPublished, TimeProvider.System));
+        }
+        foreach (var stale in _lightsFound.Keys.Where(k => !used.Contains(k)).ToList())
+        {
+            _lightsFound.Remove(stale);
+        }
+    }
+
+    /// <summary>Called on a detection worker. The render loop may be idle, so wake it to present the new bulbs.</summary>
+    private void OnLightsPublished()
+    {
+        Interlocked.Exchange(ref _lightsPublished, 1);
+        _loop.RequestFrame();
+    }
+
     private void Teardown()
     {
+        // Detectors first: once disposed they never publish, so no worker touches an effect after it's disposed. Their
+        // last bulbs are kept for the next build.
+        foreach (var detector in _lightsDetectors.Values)
+        {
+            detector.Dispose();
+            if (detector.Latest is { } latest)
+            {
+                _lightsFound[latest.Key] = latest.List;
+            }
+        }
+        _lightsDetectors.Clear();
         foreach (var wallpaper in _wallpapers)
         {
             wallpaper.Surface.Dispose();
@@ -654,5 +764,5 @@ public sealed class EngineHost
     private sealed record PreparedImage(MonitorInfo Monitor, LibraryItem Item, ID3D11ShaderResourceView Texture, RectangleF Destination, RectangleF ImageBounds);
 
     private sealed record ActiveWallpaper(MonitorInfo Monitor, Guid ItemId, WallpaperWindow Window, WallpaperSurface Surface, WallpaperScene Scene,
-        SnowEffect Snow, RainEffect Rain, GlassEffect Glass, WaterEffect Water);
+        SnowEffect Snow, RainEffect Rain, GlassEffect Glass, WaterEffect Water, WindEffect Wind, LightsEffect Lights, SparkleEffect Sparkle);
 }

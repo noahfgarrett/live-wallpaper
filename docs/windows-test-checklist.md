@@ -287,6 +287,81 @@ Use a large photo with fine detail (leaves, fur, or text), and run these on the 
     - Expected: the drag follows the mouse with no hitching.
     - Result:
 
+## Milestone 6: wind, lights and sparkle
+
+Use the v0.6.0-m6 zip, and the snowy alpine cabin photo: string lights on a big pine on the left, lit eaves, lanterns along a fence, a valley village and a snowy foreground. The editor now has seven tabs: **Snow**, **Rain**, **Glass**, **Water**, **Wind**, **Lights** and **Sparkle**, in two rows. Each tab has its own on/off switch, sliders, regions and undo history.
+
+0. **Upgrade over a running v0.5.x engine.** Apply an image with the v0.5.x build and leave its engine running. Then, without stopping it, open **LiveWallpaper.exe** from the new zip.
+   - Expected: within about 10 seconds the status line turns green, and Task Manager shows exactly one `LiveWallpaper.Engine` process, from the new folder (the new engine speaks protocol 3 and replaces the old one, which spoke protocol 2). The image that was on the desktop comes back with its effects. You never see "The wallpaper engine couldn't be started." or "An older Live Wallpaper engine is running and couldn't be replaced."
+   - Result:
+1. **Old library.** Before changing anything, look at the library from v0.5.x, then edit an image that has snow or rain.
+   - Expected: every image is still there with its settings and regions. Wind, Lights and Sparkle are all off.
+   - Result:
+2. **Tabs.** Look at the seven tabs at the window's default size, then drag the window as narrow as it goes. Switch each effect on and off, and open each tab.
+   - Expected: the tabs sit in two rows, four above three, with icon and label uncut at both sizes. A small dot shows on the tab of each effect that's on. On **Wind**, **Lights** and **Water** there is no "everywhere except" switch. On **Sparkle** the switch reads "Sparkle everywhere except the regions".
+   - Result:
+3. **Lights on the pine.** On the Lights tab, turn lights on, click **Add region** and drag its corners around the string lights on the big pine on the left.
+   - Expected: after a moment a line under the sliders reads "Found N lights" (or "Found 1 light"). The bulbs on the string twinkle in their own colours, each at its own pace, and the tree and snow between them stay as in the photo. With no region, no bulb twinkles and no "Found" line shows.
+   - Result:
+4. **Lights on the eaves and fence.** Move the region (or add a second one) to take in the lit eaves of the cabin, then the lanterns along the fence.
+   - Expected: the lanterns twinkle. On the eaves, the bulbs on the roof line twinkle, but the densely packed icicle lights may be missed in places. If so, raise **Sensitivity** and see whether more of them come in. Lit windows twinkle only at high Sensitivity. Snow specks aren't picked up as bulbs. The count follows each change to the region.
+   - Result:
+5. **Sensitivity.** Move **Sensitivity** from 0 to 100% with the region on the pine, then the eaves.
+   - Expected: a low value finds only the clear, bright bulbs. Higher values find more, then start to take in bright patches that aren't bulbs. "Found N lights" changes with the slider, and "No lights found here. Try a higher sensitivity." shows if there are none. The preview never freezes while it searches.
+   - Result:
+6. **How often and Intensity.** Move **How often** from 0 to 100%, then **Intensity**.
+   - Expected: How often changes how quickly the bulbs twinkle, and no bulb jumps when you move it. At 100% each twinkle still fades out smoothly, with no flicker or pop. Intensity changes how bright and large the glow is. A bulb is never darker than in the photo.
+   - Result:
+7. **Wind on the pine.** On the Wind tab, turn wind on, click **Add region** and draw it around the left pine, a little larger than the tree. The new region's arrow points sideways, to the left; drag its head to the right.
+   - Expected: the arrow starts out pointing left, not down. The tree rocks back and forth slowly (about once every two seconds), with the tips moving most and the base staying still. Branches move a little out of step with each other. Slow gusts make it swing further for a moment. The string lights twinkle and sway with their branches, staying on the same branches. Outside the region the photo doesn't move.
+   - Result:
+8. **Sway, Gusts and Flutter.** Move each from 0 to 100%.
+   - Expected: Sway sets how far the tree swings. Gusts sets how much the swing builds and fades. Flutter adds a small, quick shiver in the needles. At 0 for all three the tree is still.
+   - Result:
+9. **Arrow direction and strength.** Aim the arrow left, up and diagonally. Make it short, then long.
+   - Expected: the tree leans the way the arrow points. A longer arrow moves it further. The arrow stops at a shortest and a longest length.
+   - Result:
+10. **No seams.** Look closely at the region's edge, with **Soft edge** at 0%, 1% and 10%. Zoom in with Ctrl+= if it helps. Also move a region so it touches the left edge of the photo.
+    - Expected: no visible line, tear or jump where the region ends, only a smooth fade into the still photo. A region at the edge of the photo behaves the same way, with nothing wrapping around.
+    - Result:
+11. **Overlapping wind regions.** Keep the pine's region and add a second wind region over the snowy ground, overlapping the lower third of the pine (draw it after the pine's). Leave both arrows pointing the same way, at Sway 50% and then 100%. Then drag the ground's arrow to point the other way, and then up.
+    - Expected: where the ground's region starts inside the pine, there is no line, shear or tear across the tree: the pine's sway changes smoothly into the ground's over a short band. With arrows pointing different ways, the band between them moves less, but still never tears or folds.
+    - Result:
+12. **Folding.** Set **Sway** to 100% and draw a long arrow, then watch for a minute.
+    - Expected: the photo bends and stretches, but never folds over itself, shows a mirrored copy of itself or tears.
+    - Result:
+13. **Sparkle on the snow.** On the Sparkle tab, turn sparkle on with no regions, then move **Amount** and **Brightness**.
+    - Expected: glints appear all over the snowy foreground and the roofs, and none on the dark sky, trees or the cabin's walls. Amount changes how many, and Brightness how bright. The glints come and go without popping.
+    - Result:
+14. **Sparkle region and invert.** Add a region over the snow in the foreground. Then turn on **Sparkle everywhere except the regions**.
+    - Expected: with a region, glints appear only inside it. With the switch on, they appear everywhere on bright pixels except inside it. **Soft edge** fades them at the border.
+    - Result:
+15. **Regions per tab.** Give each of Wind, Lights and Sparkle a region, then switch between the tabs. Make a change on Wind and another on Lights, press **Undo** (and Ctrl+Z) on Lights, then on Wind. Try Redo (Ctrl+Y).
+    - Expected: only the open tab's outlines and arrows are drawn and can be edited. Undo and Redo on each tab change only that tab's regions, one whole change at a time.
+    - Result:
+16. **Live on the desktop.** **Apply to desktop → All displays**. Then, on each of the three tabs, switch the effect off and on, move every slider, and drag a region's corner (and the wind arrow).
+    - Expected: on every display, the desktop matches the preview and follows each change within a moment, with the effects on the same part of the photo.
+    - Then apply again, change the display resolution, and restart Explorer (as in Milestone 1, step 7). Each time the wallpaper is rebuilt, the bulbs stay lit (or, the first time an image is shown, appear within about half a second).
+    - Result:
+17. **Two monitors.** With two displays at different resolutions (for example 1080p and 4K), apply the image to both.
+    - Expected: the same bulbs twinkle in the same places on the photo on both displays, the same number on each, and the tree sways the same way on both.
+    - Result:
+18. **Center scaling.** Set **Scaling** to **Center** with a photo larger than the display, and apply it.
+    - Expected: the bulbs, the swaying tree and the sparkle sit on the same features as in the preview, even when part of the photo is cropped. Only the bulbs inside the visible crop twinkle.
+    - Result:
+19. **Library badges.** Go back to the library.
+    - Expected: the card shows a badge for each effect that's on: Wind and Lights when on with at least one region, Sparkle when on. Turning an effect off removes its badge.
+    - Result:
+20. **Saved.** Close the app, reopen it and edit the same image. Then choose tray → **Exit**, start the app again and look at the desktop.
+    - Expected: every tab's settings, regions and arrows are as you left them, both in the editor and on the desktop, and the same bulbs twinkle.
+    - Result:
+21. **Resources.** With snow only on all displays for 5 minutes, write down the GPU and CPU of `LiveWallpaper.Engine` from Task Manager's **Processes** tab (add the GPU column if it's hidden) and the frame rate from the Performance page. Then turn on Wind, Lights and Sparkle as well (with snow) and repeat. Do this on the laptop's own screen and on the external 4K or 1440p monitor.
+    - Expected: record all the numbers for both cases. The frame rate stays near 60 fps with all three on.
+    - Result:
+22. **An hour.** Leave wind, lights and sparkle running on the desktop for an hour, then look.
+    - Expected: the tree still sways as smoothly as at the start, and the bulbs still twinkle in the same places. No drift, no jumps, no popping and no stalls.
+    - Result:
+
 ## In-app updater
 
 This needs two releases built by CI: the first updater build (for example `v0.5.0-updater`) and a later one where only the version number changed (for example `v0.5.1-test`). Both are pre-releases. Logs for this section are in `%LOCALAPPDATA%\LiveWallpaper\logs\app.log`; look for lines starting with `[update]`.

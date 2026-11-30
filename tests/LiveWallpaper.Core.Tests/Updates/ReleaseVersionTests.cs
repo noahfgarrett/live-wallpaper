@@ -80,6 +80,6 @@ public sealed class ReleaseVersionTests
         var version = typeof(ReleaseVersion).Assembly.GetName().Version;
 
         Assert.NotNull(version);
-        Assert.Equal(new ReleaseVersion(0, 5, 0), ReleaseVersion.FromAssemblyVersion(version));
+        Assert.Equal(new ReleaseVersion(0, 6, 0), ReleaseVersion.FromAssemblyVersion(version));
     }
 }

@@ -26,8 +26,11 @@ public sealed record LibraryItem(
     private readonly RainSlot _rain = RainSlot.Default;
     private readonly GlassSlot _glass = GlassSlot.Default;
     private readonly WaterSlot _water = WaterSlot.Default;
+    private readonly WindSlot _wind = WindSlot.Default;
+    private readonly LightsSlot _lights = LightsSlot.Default;
+    private readonly SparkleSlot _sparkle = SparkleSlot.Default;
 
-    /// <summary>Rain, glass and water are not constructor parameters, so a library saved before they existed loads with them off.</summary>
+    /// <summary>Rain, glass, water, wind, lights and sparkle are not constructor parameters, so a library saved before they existed loads with them off.</summary>
     public RainSlot Rain
     {
         get => _rain;
@@ -44,6 +47,24 @@ public sealed record LibraryItem(
     {
         get => _water;
         init => _water = value ?? WaterSlot.Default;
+    }
+
+    public WindSlot Wind
+    {
+        get => _wind;
+        init => _wind = value ?? WindSlot.Default;
+    }
+
+    public LightsSlot Lights
+    {
+        get => _lights;
+        init => _lights = value ?? LightsSlot.Default;
+    }
+
+    public SparkleSlot Sparkle
+    {
+        get => _sparkle;
+        init => _sparkle = value ?? SparkleSlot.Default;
     }
 }
 

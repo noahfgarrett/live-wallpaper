@@ -38,6 +38,12 @@ public sealed class PreviewPanEventArgs(System.Drawing.SizeF delta) : EventArgs
     public System.Drawing.SizeF Delta { get; } = delta;
 }
 
+/// <summary>How many bulbs the preview's latest Lights detection found.</summary>
+public sealed class PreviewLightsFoundEventArgs(int count) : EventArgs
+{
+    public int Count { get; } = count;
+}
+
 /// <summary>
 /// Hosts the preview's Win32 child window. WPF can't draw over it (airspace), so the region overlay is drawn by the
 /// preview renderer and the mouse is read here, from the child window's own messages.
@@ -65,6 +71,9 @@ public sealed class PreviewHost : HwndHost
     private RainSettings _rain = new();
     private GlassSettings _glass = new();
     private WaterSettings _water = new();
+    private WindSettings _wind = new();
+    private LightsSettings _lights = new();
+    private SparkleSettings _sparkle = new();
     private readonly Dictionary<EffectKind, RegionSet> _regions = [];
     private (IReadOnlyList<OverlayShape> Shapes, float Scale) _overlay = ([], 1f);
     private FrameRateMode _frameRate = FrameRateMode.Fps60;
@@ -97,6 +106,9 @@ public sealed class PreviewHost : HwndHost
     public event EventHandler<PreviewPanEventArgs>? PanRequested;
 
     public event EventHandler? PixelSizeChanged;
+
+    /// <summary>Raised on the UI thread each time a Lights detection finishes.</summary>
+    public event EventHandler<PreviewLightsFoundEventArgs>? LightsFound;
 
     /// <summary>The child window's size in device pixels: the view the camera maps the desktop-sized scene into.</summary>
     public System.Drawing.Size PixelSize { get; private set; }
@@ -134,6 +146,24 @@ public sealed class PreviewHost : HwndHost
         _renderer?.SetWater(settings);
     }
 
+    public void SetWind(WindSettings settings)
+    {
+        _wind = settings;
+        _renderer?.SetWind(settings);
+    }
+
+    public void SetLights(LightsSettings settings)
+    {
+        _lights = settings;
+        _renderer?.SetLights(settings);
+    }
+
+    public void SetSparkle(SparkleSettings settings)
+    {
+        _sparkle = settings;
+        _renderer?.SetSparkle(settings);
+    }
+
     public void SetRegions(EffectKind kind, RegionSet regions)
     {
         ArgumentNullException.ThrowIfNull(regions);
@@ -168,11 +198,14 @@ public sealed class PreviewHost : HwndHost
         _window = PreviewChildWindow.Create(hwndParent.Handle, 1, 1);
         _parent = HwndSource.FromHwnd(hwndParent.Handle);
         _parent?.AddHook(_parentHook);
-        _renderer = new PreviewRenderer(_window.Handle, new System.Drawing.Size(1, 1));
+        _renderer = new PreviewRenderer(_window.Handle, new System.Drawing.Size(1, 1), OnLightsFound);
         _renderer.SetSnow(_snow);
         _renderer.SetRain(_rain);
         _renderer.SetGlass(_glass);
         _renderer.SetWater(_water);
+        _renderer.SetWind(_wind);
+        _renderer.SetLights(_lights);
+        _renderer.SetSparkle(_sparkle);
         foreach (var (kind, regions) in _regions)
         {
             _renderer.SetRegions(kind, regions);
@@ -296,6 +329,10 @@ public sealed class PreviewHost : HwndHost
         }
         return base.WndProc(hwnd, msg, wParam, lParam, ref handled);
     }
+
+    /// <summary>Called on a detection worker; the editor hears about it on the UI thread.</summary>
+    private void OnLightsFound(int count) =>
+        Dispatcher.BeginInvoke(() => LightsFound?.Invoke(this, new PreviewLightsFoundEventArgs(count)));
 
     /// <summary>
     /// With Windows' "Scroll inactive windows" off, the wheel goes to the focused window instead of the preview under the

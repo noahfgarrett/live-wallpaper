@@ -27,6 +27,14 @@ public sealed class LibraryCard(LibraryItem item, string thumbnailPath) : INotif
     /// <summary>Water only moves inside its regions, so without any it shows nothing.</summary>
     public Visibility WaterBadge => Item.Water.Settings.Enabled && Item.Water.Regions.Regions.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
+    /// <summary>Wind only moves what's inside its regions, so without any it shows nothing.</summary>
+    public Visibility WindBadge => Item.Wind.Settings.Enabled && Item.Wind.Regions.Regions.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>Lights only looks for bulbs inside its regions, so without any it shows nothing.</summary>
+    public Visibility LightsBadge => Item.Lights.Settings.Enabled && Item.Lights.Regions.Regions.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    public Visibility SparkleBadge => Item.Sparkle.Settings.Enabled ? Visibility.Visible : Visibility.Collapsed;
+
     public Visibility DesktopBadge => _isOnDesktop ? Visibility.Visible : Visibility.Collapsed;
 
     public bool IsOnDesktop

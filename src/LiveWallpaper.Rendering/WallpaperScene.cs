@@ -69,10 +69,13 @@ public sealed class WallpaperScene : IDisposable
     /// <summary>Effects draw in this order, lowest first, after the background.</summary>
     public static int DrawOrder(EffectKind kind) => kind switch
     {
-        EffectKind.Water => 0,
-        EffectKind.Rain => 1,
-        EffectKind.Snow => 2,
-        EffectKind.Glass => 3,
+        EffectKind.Wind => 0,
+        EffectKind.Water => 1,
+        EffectKind.Lights => 2,
+        EffectKind.Sparkle => 3,
+        EffectKind.Rain => 4,
+        EffectKind.Snow => 5,
+        EffectKind.Glass => 6,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 
@@ -106,6 +109,7 @@ public sealed class WallpaperScene : IDisposable
         EnsureMasks(targetPixels);
         _background.Draw(target, targetPixels, _image, _destination);
         ID3D11ShaderResourceView? frame = null;
+        WindInputs? wind = null;
         foreach (var kind in s_drawSequence)
         {
             foreach (var effect in _effects)
@@ -119,10 +123,17 @@ public sealed class WallpaperScene : IDisposable
                     frame ??= _frameCopy.Capture(target, targetPixels);
                 }
                 var mask = Slot(kind).Mask ?? throw new InvalidOperationException($"No mask was built for {kind}.");
-                effect.Render(target, targetPixels, new EffectInputs(mask.View, _image, _destination, effect.NeedsFrameCopy ? frame : null));
+                effect.Render(target, targetPixels, new EffectInputs(mask.View, _image, _destination, effect.NeedsFrameCopy ? frame : null, wind));
+                if (effect is WindEffect windEffect)
+                {
+                    // Wind draws first, so every later effect (Lights' bulbs) moves with the same field this frame.
+                    wind = windEffect.Published;
+                }
             }
         }
+        // Effects bind their inputs (and Lights its bulbs and the wind views) to these slots; never leave them bound.
         _gpu.Context.PSUnsetShaderResources(0, EffectInputSlots);
+        _gpu.Context.VSUnsetShaderResources(0, EffectInputSlots);
         if (frame is null)
         {
             _frameCopy.Release();

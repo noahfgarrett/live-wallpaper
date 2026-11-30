@@ -137,4 +137,37 @@ public sealed class EffectSettingsTests
         Assert.False(EffectRules.IsValid(EffectKind.Glass, new RegionSet([Triangle()])));
         Assert.False(EffectRules.IsValid(EffectKind.Glass, new RegionSet([Quad()], Invert: true)));
     }
+
+    [Fact]
+    public void Settings_Defaults_AreSpecValues()
+    {
+        Assert.Equal(new WindSettings(false, 50, 50, 40), new WindSettings());
+        Assert.Equal(new LightsSettings(false, 40, 60, 50), new LightsSettings());
+        Assert.Equal(new SparkleSettings(false, 40, 60), new SparkleSettings());
+        Assert.Equal(new WindSettings(), WindSlot.Default.Settings);
+        Assert.Equal(new LightsSettings(), LightsSlot.Default.Settings);
+        Assert.Equal(new SparkleSettings(), SparkleSlot.Default.Settings);
+        Assert.Equal(RegionSet.Empty, WindSlot.Default.Regions);
+        Assert.Equal(RegionSet.Empty, LightsSlot.Default.Regions);
+        Assert.Equal(RegionSet.Empty, SparkleSlot.Default.Regions);
+        Assert.True(new WindSettings().IsValid);
+        Assert.True(new LightsSettings().IsValid);
+        Assert.True(new SparkleSettings().IsValid);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(101)]
+    [InlineData(double.NaN)]
+    public void Settings_RejectOutOfRange(double bad)
+    {
+        Assert.False(new WindSettings(SwayPct: bad).IsValid);
+        Assert.False(new WindSettings(GustsPct: bad).IsValid);
+        Assert.False(new WindSettings(FlutterPct: bad).IsValid);
+        Assert.False(new LightsSettings(HowOftenPct: bad).IsValid);
+        Assert.False(new LightsSettings(IntensityPct: bad).IsValid);
+        Assert.False(new LightsSettings(SensitivityPct: bad).IsValid);
+        Assert.False(new SparkleSettings(AmountPct: bad).IsValid);
+        Assert.False(new SparkleSettings(BrightnessPct: bad).IsValid);
+    }
 }

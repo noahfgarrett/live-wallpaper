@@ -22,6 +22,9 @@ public sealed class IpcTests
         new UpdateRain(Guid.NewGuid(), new RainSettings(Enabled: true, DensityPct: 80, WindPct: 35)),
         new UpdateGlass(Guid.NewGuid(), new GlassSettings()),
         new UpdateWater(Guid.NewGuid(), new WaterSettings()),
+        new UpdateWind(Guid.NewGuid(), new WindSettings(Enabled: true, SwayPct: 70, GustsPct: 20, FlutterPct: 55)),
+        new UpdateLights(Guid.NewGuid(), new LightsSettings()),
+        new UpdateSparkle(Guid.NewGuid(), new SparkleSettings()),
         new SetPaused(true),
         new SetPreferences(FrameRateMode.Adaptive, WallpaperScaling.Center, false, CheckForUpdatesOnOpen: true, SkipTestBuilds: true),
         new GetStatus(),
@@ -54,6 +57,21 @@ public sealed class IpcTests
         Assert.Equal(request, await PipeFraming.ReadAsync(stream, IpcJsonContext.Default.EngineRequest, TestContext.Current.CancellationToken));
     }
 
+    [Theory]
+    [InlineData(EffectKind.Wind, "wind")]
+    [InlineData(EffectKind.Lights, "lights")]
+    [InlineData(EffectKind.Sparkle, "sparkle")]
+    public async Task UpdateRegions_RoundTripCarriesNewKinds(EffectKind effect, string wireName)
+    {
+        var request = new UpdateRegions(Guid.NewGuid(), effect, new RegionSet([RegionGeometry.CreateQuad()], Invert: false, FeatherPct: 2));
+        using var stream = new MemoryStream();
+        await PipeFraming.WriteAsync<EngineRequest>(stream, request, IpcJsonContext.Default.EngineRequest, TestContext.Current.CancellationToken);
+
+        Assert.Contains($"\"effect\":\"{wireName}\"", Encoding.UTF8.GetString(stream.ToArray()));
+        stream.Position = 0;
+        Assert.Equal(request, await PipeFraming.ReadAsync(stream, IpcJsonContext.Default.EngineRequest, TestContext.Current.CancellationToken));
+    }
+
     [Fact]
     public void Status_WithoutProtocolVersion_ReadsAsZero()
     {
@@ -81,8 +99,16 @@ public sealed class IpcTests
     {
         var protocol1 = new EngineStatus(false, 0, 0, 0, 0, [], new AppSettings(), null, ProtocolVersion: 1);
 
-        Assert.Equal(2, EngineProtocol.Current);
         Assert.True(EngineProtocol.NeedsReplacement(protocol1));
+    }
+
+    [Fact]
+    public void NeedsReplacement_TrueForProtocol2_WhichLacksWindLightsAndSparkle()
+    {
+        var protocol2 = new EngineStatus(false, 0, 0, 0, 0, [], new AppSettings(), null, ProtocolVersion: 2);
+
+        Assert.Equal(3, EngineProtocol.Current);
+        Assert.True(EngineProtocol.NeedsReplacement(protocol2));
     }
 
     [Fact]

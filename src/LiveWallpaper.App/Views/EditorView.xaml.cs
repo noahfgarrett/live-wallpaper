@@ -28,6 +28,9 @@ public partial class EditorView : UserControl
     private readonly UpdateCoalescer<RainSettings> _liveRain;
     private readonly UpdateCoalescer<GlassSettings> _liveGlass;
     private readonly UpdateCoalescer<WaterSettings> _liveWater;
+    private readonly UpdateCoalescer<WindSettings> _liveWind;
+    private readonly UpdateCoalescer<LightsSettings> _liveLights;
+    private readonly UpdateCoalescer<SparkleSettings> _liveSparkle;
     private readonly Dictionary<EffectKind, UpdateCoalescer<RegionSet>> _liveRegions = [];
     private readonly DispatcherTimer _featherCommit = new() { Interval = FeatherCommitDelay };
     private readonly Dictionary<EffectKind, RegionEditor> _editors = [];
@@ -40,6 +43,8 @@ public partial class EditorView : UserControl
     private bool _loading = true;
     private bool _syncingRegions;
     private bool _isSpaceSwallowed;
+    // The bulb count of the preview's latest Lights detection; null until the first one finishes.
+    private int? _lightsFound;
 
     public EditorView(MainWindow window, EngineConnection engine, LibraryService library, LibraryItem item)
     {
@@ -60,12 +65,15 @@ public partial class EditorView : UserControl
         _liveRain = new UpdateCoalescer<RainSettings>(rain => _engine.SendAsync(new UpdateRain(_item.Id, rain), CancellationToken.None), LiveUpdateInterval);
         _liveGlass = new UpdateCoalescer<GlassSettings>(glass => _engine.SendAsync(new UpdateGlass(_item.Id, glass), CancellationToken.None), LiveUpdateInterval);
         _liveWater = new UpdateCoalescer<WaterSettings>(water => _engine.SendAsync(new UpdateWater(_item.Id, water), CancellationToken.None), LiveUpdateInterval);
+        _liveWind = new UpdateCoalescer<WindSettings>(wind => _engine.SendAsync(new UpdateWind(_item.Id, wind), CancellationToken.None), LiveUpdateInterval);
+        _liveLights = new UpdateCoalescer<LightsSettings>(lights => _engine.SendAsync(new UpdateLights(_item.Id, lights), CancellationToken.None), LiveUpdateInterval);
+        _liveSparkle = new UpdateCoalescer<SparkleSettings>(sparkle => _engine.SendAsync(new UpdateSparkle(_item.Id, sparkle), CancellationToken.None), LiveUpdateInterval);
         _saveTimer.Tick += (_, _) => Save();
         // The flow arrows are clamped in the source image's own proportions.
         var imageAspect = item.PixelWidth > 0 && item.PixelHeight > 0 ? item.PixelWidth / (double)item.PixelHeight : 1;
         foreach (var kind in Enum.GetValues<EffectKind>())
         {
-            var editor = new RegionEditor(RegionsOf(item, kind), ModeOf(kind), imageAspect);
+            var editor = new RegionEditor(RegionsOf(item, kind), ModeOf(kind), imageAspect, EffectRules.DefaultFlowFor(kind, imageAspect));
             editor.Changed += (_, _) => OnRegionsChanged(kind);
             _editors[kind] = editor;
             // One coalescer per effect, so a change to one effect's regions never replaces another's pending update.
@@ -77,6 +85,11 @@ public partial class EditorView : UserControl
         Preview.PixelSizeChanged += (_, _) => ShowCamera(_camera.Resize(Preview.PixelSize), force: true);
         Preview.ZoomRequested += (_, e) => ShowCamera(_camera.ZoomAt(e.ViewPoint, e.Factor));
         Preview.PanRequested += (_, e) => ShowCamera(_camera.Pan(e.Delta));
+        Preview.LightsFound += (_, e) =>
+        {
+            _lightsFound = e.Count;
+            UpdateLightsFound();
+        };
         // Focus the editor on open so the Ctrl zoom shortcuts work before anything is clicked.
         Loaded += (_, _) => Focus();
         // Focus leaves the editor when the window deactivates, so a swallowed Space's release may never arrive here.
@@ -118,6 +131,20 @@ public partial class EditorView : UserControl
         WaterStretch.Value = water.StretchPct;
         WaterFoam.Value = water.FoamPct;
         WaterMist.Value = water.MistPct;
+        var wind = item.Wind.Settings;
+        WindEnabled.IsChecked = wind.Enabled;
+        WindSway.Value = wind.SwayPct;
+        WindGusts.Value = wind.GustsPct;
+        WindFlutter.Value = wind.FlutterPct;
+        var lights = item.Lights.Settings;
+        LightsEnabled.IsChecked = lights.Enabled;
+        LightsHowOften.Value = lights.HowOftenPct;
+        LightsIntensity.Value = lights.IntensityPct;
+        LightsSensitivity.Value = lights.SensitivityPct;
+        var sparkle = item.Sparkle.Settings;
+        SparkleEnabled.IsChecked = sparkle.Enabled;
+        SparkleAmount.Value = sparkle.AmountPct;
+        SparkleBrightness.Value = sparkle.BrightnessPct;
         var scaling = window.LastStatus?.Settings.DefaultScaling ?? WallpaperScaling.Fill;
         SelectScaling(scaling);
         Preview.SetFrameRate(window.LastStatus?.Settings.FrameRate ?? FrameRateMode.Fps60);
@@ -125,6 +152,9 @@ public partial class EditorView : UserControl
         Preview.SetRain(rain);
         Preview.SetGlass(glass);
         Preview.SetWater(water);
+        Preview.SetWind(wind);
+        Preview.SetLights(lights);
+        Preview.SetSparkle(sparkle);
         foreach (var kind in Enum.GetValues<EffectKind>())
         {
             Preview.SetRegions(kind, RegionsOf(item, kind));
@@ -133,6 +163,7 @@ public partial class EditorView : UserControl
         _loading = false;
         UpdateLabels();
         UpdateTabDots();
+        UpdateLightsFound();
         ShowTabLayout();
         ShowCamera(_camera, force: true);
         SyncRegionControls();
@@ -155,9 +186,9 @@ public partial class EditorView : UserControl
 
     private static RegionEditMode ModeOf(EffectKind kind) => kind switch
     {
-        EffectKind.Snow or EffectKind.Rain => RegionEditMode.Free,
+        EffectKind.Snow or EffectKind.Rain or EffectKind.Lights or EffectKind.Sparkle => RegionEditMode.Free,
         EffectKind.Glass => RegionEditMode.Plane,
-        EffectKind.Water => RegionEditMode.Flow,
+        EffectKind.Water or EffectKind.Wind => RegionEditMode.Flow,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown effect."),
     };
 
@@ -167,6 +198,9 @@ public partial class EditorView : UserControl
         EffectKind.Rain => item.Rain.Regions,
         EffectKind.Glass => item.Glass.Regions,
         EffectKind.Water => item.Water.Regions,
+        EffectKind.Wind => item.Wind.Regions,
+        EffectKind.Lights => item.Lights.Regions,
+        EffectKind.Sparkle => item.Sparkle.Regions,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown effect."),
     };
 
@@ -176,6 +210,9 @@ public partial class EditorView : UserControl
         EffectKind.Rain => item with { Rain = item.Rain with { Regions = regions } },
         EffectKind.Glass => item with { Glass = item.Glass with { Regions = regions } },
         EffectKind.Water => item with { Water = item.Water with { Regions = regions } },
+        EffectKind.Wind => item with { Wind = item.Wind with { Regions = regions } },
+        EffectKind.Lights => item with { Lights = item.Lights with { Regions = regions } },
+        EffectKind.Sparkle => item with { Sparkle = item.Sparkle with { Regions = regions } },
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown effect."),
     };
 
@@ -208,6 +245,23 @@ public partial class EditorView : UserControl
         Math.Round(WaterFoam.Value),
         Math.Round(WaterMist.Value));
 
+    private WindSettings CurrentWind() => new(
+        WindEnabled.IsChecked == true,
+        Math.Round(WindSway.Value),
+        Math.Round(WindGusts.Value),
+        Math.Round(WindFlutter.Value));
+
+    private LightsSettings CurrentLights() => new(
+        LightsEnabled.IsChecked == true,
+        Math.Round(LightsHowOften.Value),
+        Math.Round(LightsIntensity.Value),
+        Math.Round(LightsSensitivity.Value));
+
+    private SparkleSettings CurrentSparkle() => new(
+        SparkleEnabled.IsChecked == true,
+        Math.Round(SparkleAmount.Value),
+        Math.Round(SparkleBrightness.Value));
+
     private void OnSnowSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => OnSnowChanged(sender, e);
 
     private void OnRainSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => OnRainChanged(sender, e);
@@ -215,6 +269,12 @@ public partial class EditorView : UserControl
     private void OnGlassSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => OnGlassChanged(sender, e);
 
     private void OnWaterSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => OnWaterChanged(sender, e);
+
+    private void OnWindSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => OnWindChanged(sender, e);
+
+    private void OnLightsSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => OnLightsChanged(sender, e);
+
+    private void OnSparkleSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => OnSparkleChanged(sender, e);
 
     private void OnSnowChanged(object sender, RoutedEventArgs e)
     {
@@ -280,6 +340,55 @@ public partial class EditorView : UserControl
         }
     }
 
+    private void OnWindChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loading)
+        {
+            return;
+        }
+        var wind = CurrentWind();
+        Preview.SetWind(wind);
+        _item = _item with { Wind = _item.Wind with { Settings = wind } };
+        OnSettingsChanged();
+        if (IsOnDesktop)
+        {
+            _liveWind.Post(wind);
+        }
+    }
+
+    private void OnLightsChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loading)
+        {
+            return;
+        }
+        var lights = CurrentLights();
+        Preview.SetLights(lights);
+        _item = _item with { Lights = _item.Lights with { Settings = lights } };
+        OnSettingsChanged();
+        UpdateLightsFound();
+        if (IsOnDesktop)
+        {
+            _liveLights.Post(lights);
+        }
+    }
+
+    private void OnSparkleChanged(object sender, RoutedEventArgs e)
+    {
+        if (_loading)
+        {
+            return;
+        }
+        var sparkle = CurrentSparkle();
+        Preview.SetSparkle(sparkle);
+        _item = _item with { Sparkle = _item.Sparkle with { Settings = sparkle } };
+        OnSettingsChanged();
+        if (IsOnDesktop)
+        {
+            _liveSparkle.Post(sparkle);
+        }
+    }
+
     private void OnSettingsChanged()
     {
         UpdateLabels();
@@ -311,6 +420,9 @@ public partial class EditorView : UserControl
         RainPanel.Visibility = _activeTab == EffectKind.Rain ? Visibility.Visible : Visibility.Collapsed;
         GlassPanel.Visibility = _activeTab == EffectKind.Glass ? Visibility.Visible : Visibility.Collapsed;
         WaterPanel.Visibility = _activeTab == EffectKind.Water ? Visibility.Visible : Visibility.Collapsed;
+        WindPanel.Visibility = _activeTab == EffectKind.Wind ? Visibility.Visible : Visibility.Collapsed;
+        LightsPanel.Visibility = _activeTab == EffectKind.Lights ? Visibility.Visible : Visibility.Collapsed;
+        SparklePanel.Visibility = _activeTab == EffectKind.Sparkle ? Visibility.Visible : Visibility.Collapsed;
         var copy = RegionCopy.For(_activeTab);
         RegionsHelp.Text = copy.Help;
         AddRegionButton.Content = copy.Add;
@@ -327,6 +439,29 @@ public partial class EditorView : UserControl
         RainDot.Visibility = RainEnabled.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         GlassDot.Visibility = GlassEnabled.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         WaterDot.Visibility = WaterEnabled.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        WindDot.Visibility = WindEnabled.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        LightsDot.Visibility = LightsEnabled.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        SparkleDot.Visibility = SparkleEnabled.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>
+    /// Shows how many bulbs the preview's latest detection found. Hidden while Lights is off or has no regions (nothing is
+    /// detected then), and until the first detection finishes.
+    /// </summary>
+    private void UpdateLightsFound()
+    {
+        if (LightsEnabled.IsChecked != true || _item.Lights.Regions.Regions.Count == 0 || _lightsFound is not { } count)
+        {
+            LightsFoundText.Visibility = Visibility.Collapsed;
+            return;
+        }
+        LightsFoundText.Text = count switch
+        {
+            0 => "No lights found here. Try a higher sensitivity.",
+            1 => "Found 1 light",
+            _ => $"Found {count} lights",
+        };
+        LightsFoundText.Visibility = Visibility.Visible;
     }
 
     private void OnScalingChanged(object sender, SelectionChangedEventArgs e)
@@ -401,6 +536,10 @@ public partial class EditorView : UserControl
         _item = WithRegions(_item, kind, state);
         _saveTimer.Stop();
         _saveTimer.Start();
+        if (kind == EffectKind.Lights)
+        {
+            UpdateLightsFound();
+        }
         if (IsOnDesktop)
         {
             _liveRegions[kind].Post(state);
@@ -653,6 +792,14 @@ public partial class EditorView : UserControl
         WaterStretchValue.Text = Percent(WaterStretch);
         WaterFoamValue.Text = Percent(WaterFoam);
         WaterMistValue.Text = Percent(WaterMist);
+        WindSwayValue.Text = Percent(WindSway);
+        WindGustsValue.Text = Percent(WindGusts);
+        WindFlutterValue.Text = Percent(WindFlutter);
+        LightsHowOftenValue.Text = Percent(LightsHowOften);
+        LightsIntensityValue.Text = Percent(LightsIntensity);
+        LightsSensitivityValue.Text = Percent(LightsSensitivity);
+        SparkleAmountValue.Text = Percent(SparkleAmount);
+        SparkleBrightnessValue.Text = Percent(SparkleBrightness);
     }
 
     private static string Percent(Slider slider) => $"{Math.Round(slider.Value)}%";
@@ -684,6 +831,12 @@ public partial class EditorView : UserControl
                 "Without panes, the whole picture is the glass. Add a pane and drag its corners onto a window."),
             EffectKind.Water => new(null, "Add water region", "Delete region",
                 "Add a region on a waterfall or river, then drag the arrow the way the water flows. A longer arrow flows faster."),
+            EffectKind.Wind => new(null, "Add region", "Delete region",
+                "Draw around a tree or grass, a little larger than it. Drag the arrow to set the wind's direction and strength."),
+            EffectKind.Lights => new(null, "Add region", "Delete region",
+                "Draw around the lights you want to twinkle."),
+            EffectKind.Sparkle => new("Sparkle everywhere except the regions", "Add region", "Delete region",
+                "Sparkle shows on bright snow. Leave it with no regions to sparkle everywhere, or draw where you want it."),
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown effect."),
         };
     }

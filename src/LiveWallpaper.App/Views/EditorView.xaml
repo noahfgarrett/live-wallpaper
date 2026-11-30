@@ -148,6 +148,33 @@
                                 <TextBlock Style="{StaticResource TabLabel}" Text="Water" />
                             </StackPanel>
                         </RadioButton>
+                        <RadioButton x:Name="WindTab" Checked="OnTabChecked" Style="{StaticResource EffectTab}" Tag="{x:Static models:EffectKind.Wind}" AutomationProperties.Name="Wind">
+                            <StackPanel>
+                                <Grid HorizontalAlignment="Center">
+                                    <ui:SymbolIcon FontSize="18" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" Symbol="WeatherSqualls24" />
+                                    <Ellipse x:Name="WindDot" Style="{StaticResource TabDot}" />
+                                </Grid>
+                                <TextBlock Style="{StaticResource TabLabel}" Text="Wind" />
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton x:Name="LightsTab" Checked="OnTabChecked" Style="{StaticResource EffectTab}" Tag="{x:Static models:EffectKind.Lights}" AutomationProperties.Name="Lights">
+                            <StackPanel>
+                                <Grid HorizontalAlignment="Center">
+                                    <ui:SymbolIcon FontSize="18" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" Symbol="Lightbulb24" />
+                                    <Ellipse x:Name="LightsDot" Style="{StaticResource TabDot}" />
+                                </Grid>
+                                <TextBlock Style="{StaticResource TabLabel}" Text="Lights" />
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton x:Name="SparkleTab" Checked="OnTabChecked" Style="{StaticResource EffectTab}" Tag="{x:Static models:EffectKind.Sparkle}" AutomationProperties.Name="Sparkle">
+                            <StackPanel>
+                                <Grid HorizontalAlignment="Center">
+                                    <ui:SymbolIcon FontSize="18" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" Symbol="Sparkle24" />
+                                    <Ellipse x:Name="SparkleDot" Style="{StaticResource TabDot}" />
+                                </Grid>
+                                <TextBlock Style="{StaticResource TabLabel}" Text="Sparkle" />
+                            </StackPanel>
+                        </RadioButton>
                     </UniformGrid>
                 </Border>
 
@@ -217,6 +244,47 @@
                     <Slider x:Name="WaterFoam" Maximum="100" Minimum="0" ValueChanged="OnWaterSliderChanged" />
                     <DockPanel Margin="0,16,0,4"><TextBlock x:Name="WaterMistValue" DockPanel.Dock="Right" Style="{StaticResource HelpText}" /><TextBlock Text="Mist" /></DockPanel>
                     <Slider x:Name="WaterMist" Maximum="100" Minimum="0" ValueChanged="OnWaterSliderChanged" />
+                </StackPanel>
+
+                <StackPanel x:Name="WindPanel" Margin="0,20,0,0" Visibility="Collapsed">
+                    <DockPanel Margin="0,0,0,4">
+                        <ui:ToggleSwitch x:Name="WindEnabled" DockPanel.Dock="Right" Checked="OnWindChanged" Unchecked="OnWindChanged" />
+                        <ui:TextBlock VerticalAlignment="Center" FontTypography="Subtitle" Text="Wind" />
+                    </DockPanel>
+                    <TextBlock Style="{StaticResource HelpText}" Text="Changes show in the preview right away, and on your desktop too if this image is applied." />
+                    <DockPanel Margin="0,20,0,4"><TextBlock x:Name="WindSwayValue" DockPanel.Dock="Right" Style="{StaticResource HelpText}" /><TextBlock Text="Sway" /></DockPanel>
+                    <Slider x:Name="WindSway" Maximum="100" Minimum="0" ValueChanged="OnWindSliderChanged" />
+                    <DockPanel Margin="0,16,0,4"><TextBlock x:Name="WindGustsValue" DockPanel.Dock="Right" Style="{StaticResource HelpText}" /><TextBlock Text="Gusts" /></DockPanel>
+                    <Slider x:Name="WindGusts" Maximum="100" Minimum="0" ValueChanged="OnWindSliderChanged" />
+                    <DockPanel Margin="0,16,0,4"><TextBlock x:Name="WindFlutterValue" DockPanel.Dock="Right" Style="{StaticResource HelpText}" /><TextBlock Text="Flutter" /></DockPanel>
+                    <Slider x:Name="WindFlutter" Maximum="100" Minimum="0" ValueChanged="OnWindSliderChanged" />
+                </StackPanel>
+
+                <StackPanel x:Name="LightsPanel" Margin="0,20,0,0" Visibility="Collapsed">
+                    <DockPanel Margin="0,0,0,4">
+                        <ui:ToggleSwitch x:Name="LightsEnabled" DockPanel.Dock="Right" Checked="OnLightsChanged" Unchecked="OnLightsChanged" />
+                        <ui:TextBlock VerticalAlignment="Center" FontTypography="Subtitle" Text="Lights" />
+                    </DockPanel>
+                    <TextBlock Style="{StaticResource HelpText}" Text="Changes show in the preview right away, and on your desktop too if this image is applied." />
+                    <DockPanel Margin="0,20,0,4"><TextBlock x:Name="LightsHowOftenValue" DockPanel.Dock="Right" Style="{StaticResource HelpText}" /><TextBlock Text="How often" /></DockPanel>
+                    <Slider x:Name="LightsHowOften" Maximum="100" Minimum="0" ValueChanged="OnLightsSliderChanged" />
+                    <DockPanel Margin="0,16,0,4"><TextBlock x:Name="LightsIntensityValue" DockPanel.Dock="Right" Style="{StaticResource HelpText}" /><TextBlock Text="Intensity" /></DockPanel>
+                    <Slider x:Name="LightsIntensity" Maximum="100" Minimum="0" ValueChanged="OnLightsSliderChanged" />
+                    <DockPanel Margin="0,16,0,4"><TextBlock x:Name="LightsSensitivityValue" DockPanel.Dock="Right" Style="{StaticResource HelpText}" /><TextBlock Text="Sensitivity" /></DockPanel>
+                    <Slider x:Name="LightsSensitivity" Maximum="100" Minimum="0" ValueChanged="OnLightsSliderChanged" />
+                    <TextBlock x:Name="LightsFoundText" Margin="0,12,0,0" Style="{StaticResource HelpText}" Visibility="Collapsed" />
+                </StackPanel>
+
+                <StackPanel x:Name="SparklePanel" Margin="0,20,0,0" Visibility="Collapsed">
+                    <DockPanel Margin="0,0,0,4">
+                        <ui:ToggleSwitch x:Name="SparkleEnabled" DockPanel.Dock="Right" Checked="OnSparkleChanged" Unchecked="OnSparkleChanged" />
+                        <ui:TextBlock VerticalAlignment="Center" FontTypography="Subtitle" Text="Sparkle" />
+                    </DockPanel>
+                    <TextBlock Style="{StaticResource HelpText}" Text="Changes show in the preview right away, and on your desktop too if this image is applied." />
+                    <DockPanel Margin="0,20,0,4"><TextBlock x:Name="SparkleAmountValue" DockPanel.Dock="Right" Style="{StaticResource HelpText}" /><TextBlock Text="Amount" /></DockPanel>
+                    <Slider x:Name="SparkleAmount" Maximum="100" Minimum="0" ValueChanged="OnSparkleSliderChanged" />
+                    <DockPanel Margin="0,16,0,4"><TextBlock x:Name="SparkleBrightnessValue" DockPanel.Dock="Right" Style="{StaticResource HelpText}" /><TextBlock Text="Brightness" /></DockPanel>
+                    <Slider x:Name="SparkleBrightness" Maximum="100" Minimum="0" ValueChanged="OnSparkleSliderChanged" />
                 </StackPanel>
 
                 <TextBlock Style="{StaticResource SectionLabel}" Text="Regions" />

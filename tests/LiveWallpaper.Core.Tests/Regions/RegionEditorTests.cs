@@ -1,7 +1,6 @@
 using System.Drawing;
 using LiveWallpaper.Core.Models;
 using LiveWallpaper.Core.Regions;
-using LiveWallpaper.Core.Water;
 
 namespace LiveWallpaper.Core.Tests.Regions;
 
@@ -360,6 +359,21 @@ public sealed class RegionEditorTests
     }
 
     [Fact]
+    public void Flow_AddRegionWithWindDefault_HasSidewaysArrowOfDefaultLength()
+    {
+        const double aspect = 16 / 9.0;
+        var editor = new RegionEditor(RegionSet.Empty, RegionEditMode.Flow, aspect, EffectRules.DefaultFlowFor(EffectKind.Wind, aspect));
+        editor.SetView(FullView);
+
+        editor.AddRegion();
+
+        var flow = editor.State.Regions[0].Flow ?? default;
+        Assert.Equal(0, flow.Y);
+        Assert.True(flow.X < 0);
+        Assert.Equal(0.12, Math.Abs(flow.X) * aspect, 9);
+    }
+
+    [Fact]
     public void Free_AddRegion_HasNoArrow()
     {
         var editor = EditorWithQuad();
@@ -389,7 +403,7 @@ public sealed class RegionEditorTests
         // 0.4 image widths is 0.8 image heights on a 2:1 image, so it clamps to MaxArrow (0.5 heights = 0.25 widths).
         Drag(editor, new(500, 620), new RegionPoint(900, 500));
 
-        AssertPoint(new RegionPoint(WaterModel.MaxArrow / 2, 0), editor.State.Regions[0].Flow ?? default);
+        AssertPoint(new RegionPoint(ArrowModel.MaxArrow / 2, 0), editor.State.Regions[0].Flow ?? default);
     }
 
     [Fact]
@@ -399,7 +413,7 @@ public sealed class RegionEditorTests
 
         Drag(editor, new(500, 620), new RegionPoint(505, 500));
 
-        AssertPoint(new RegionPoint(WaterModel.MinArrow, 0), editor.State.Regions[0].Flow ?? default);
+        AssertPoint(new RegionPoint(ArrowModel.MinArrow, 0), editor.State.Regions[0].Flow ?? default);
     }
 
     [Fact]

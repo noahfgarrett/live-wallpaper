@@ -1,16 +1,16 @@
 # Effect regions
 
-Regions confine an effect to part of the photo, or keep it out of part of the photo. Each of the four effects (snow, rain, glass and water) has its own regions. The rules here come from the approved browser preview (`prototype/` on `feat/m0-preview`), section 5.8 of the design, and the Milestone 5 design (`docs/superpowers/specs/2026-11-19-m5-rain-glass-water-design.md`).
+Regions confine an effect to part of the photo, or keep it out of part of the photo. Each of the seven effects (snow, rain, glass, water, wind, lights and sparkle) has its own regions. The rules here come from the approved browser preview (`prototype/` on `feat/m0-preview`), section 5.8 of the design, and the Milestone 5 design (`docs/superpowers/specs/2026-11-19-m5-rain-glass-water-design.md`).
 
 ## Model
 
 - A **region** is a polygon in normalized image coordinates: 0–1 across the whole source image after EXIF orientation. It stays on the same part of the picture under every scaling mode, including the crop that Center makes when the photo is larger than the display.
 - Each library item has one region set per effect, saved in `library.json`:
   - Snow: `LibraryItem.Regions` (the name is kept so older files still load).
-  - Rain, Glass and Water: `Rain.Regions`, `Glass.Regions` and `Water.Regions`, next to each effect's settings.
+  - Rain, Glass, Water, Wind, Lights and Sparkle: `Rain.Regions`, `Glass.Regions`, `Water.Regions`, `Wind.Regions`, `Lights.Regions` and `Sparkle.Regions`, next to each effect's settings.
 - A region set holds:
   - `regions`: the polygons.
-  - `invert`: the effect everywhere *except* the regions. Only snow and rain offer it; for glass and water it is always off.
+  - `invert`: the effect everywhere *except* the regions. Only snow, rain and sparkle offer it; for glass, water, wind and lights it is always off.
   - `featherPct`: soft edge, 0–10 % (default 1 %).
 - Limits, per effect: at most 16 regions and 64 points per region, at least 3 points. Data outside these limits, or with points outside the image or not finite, is rejected when the library loads and when the engine receives it.
 - **Glass panes** have exactly 4 corners, in the order they were created: top-left, top-right, bottom-right, bottom-left.
@@ -87,6 +87,22 @@ In the **Regions** panel (Snow and Rain; Glass and Water differ as described bel
 - While dragging, the arrowhead is held to the visible part of the image, and the editor clamps the aspect-corrected length to 0.02–0.5 image heights. On a very tall or wide image it then also keeps the normalized length within 0.002–1, so every arrow it saves is valid.
 - The arrow is stored on its region, so moving, undoing or deleting a region carries its arrow with it.
 
+### Wind regions
+
+- **Add region** on the Wind tab drops a 4-corner quad whose arrow points sideways, to the left, with the default length (0.12 image heights after aspect correction, so `flow = (-0.12 / imageAspect, 0)`; `EffectRules.DefaultFlowFor`). Corners, the arrow handle and undo work as they do for Water. A wind region loaded without a flow still gets the repair default (straight down).
+- The arrow sets the wind: its direction is the way the tree or grass leans, and its length is the strength. A longer arrow bends it further.
+- Draw the region a little larger than the tree, so the tips and the edge of the foliage are inside it. Content outside the region doesn't move, so a region that cuts through a branch leaves the cut part still.
+- The wind field (`WindField` in Core, `WindTexture` in Rendering) has one cell per 4 × 4 target pixels. Each cell inside a region holds that region's arrow, and where regions overlap the later one wins. The motion is weighted by height within the region's bounding box: zero at the bottom and full at the top (`h^1.5`), so the base stays still and the tips move most. Even a region that stops short of the ground is anchored at its own bottom edge.
+- Where regions overlap or touch, their motions blend over a band of cells (wider for longer arrows), so there is no shear line where the later region starts. Each region's field also carries on a little past its edge, so the Soft edge alone fades the motion out there. Gust fronts cross every region in one direction (mostly the biggest region's arrow).
+- Soft edge fades the motion in over the inner half of the border, so there is no seam where the region ends. A region at the edge of the photo is fine.
+- The formulas and constants are in [effects-model.md](effects-model.md#wind).
+- Bulbs from the Lights effect that sit inside a wind region sway with it. Without wind regions nothing moves. There is no invert switch.
+
+### Lights and Sparkle regions
+
+- **Lights:** the regions are where the app looks for bulbs, on the whole photo. With no regions there are no lights, and there is no invert switch. Draw around the string lights, eaves or lanterns you want to twinkle. The Sensitivity slider decides how readily a bright spot counts as a bulb.
+- **Sparkle:** with no regions it sparkles everywhere, but only on bright pixels. With regions it sparkles only inside them. **Sparkle everywhere except the regions** turns that around. Soft edge applies.
+
 ### Fixes over the preview
 
 These preview bugs are fixed in the app (tests in `RegionEditorTests`):
@@ -109,4 +125,4 @@ The cost is a small SDF shader for lines and circles, and mouse capture through 
 
 ## Homography
 
-Rain on glass is the effect that uses 4-corner planes. Its panes are mapped with the square-to-quad homography described under **Glass panes** above, and the shader's pane-space constants are in `docs/effects-model.md`. Snow, rain and water use only their masks (and water its flow field).
+Rain on glass is the effect that uses 4-corner planes. Its panes are mapped with the square-to-quad homography described under **Glass panes** above, and the shader's pane-space constants are in `docs/effects-model.md`. Snow, rain and water use only their masks (and water its flow field). Wind, lights and sparkle are described in the same document.

@@ -37,30 +37,30 @@ public sealed class WaterModelTests
     [Fact]
     public void ClampArrow_ZeroBecomesMinimumDown()
     {
-        Assert.Equal(new RegionPoint(0, WaterModel.MinArrow), WaterModel.ClampArrow(new RegionPoint(0, 0), 1.5));
+        Assert.Equal(new RegionPoint(0, ArrowModel.MinArrow), ArrowModel.ClampArrow(new RegionPoint(0, 0), 1.5));
     }
 
     [Fact]
     public void ClampArrow_TooLongIsShortened()
     {
-        var clamped = WaterModel.ClampArrow(new RegionPoint(0.9, 0), 2);
+        var clamped = ArrowModel.ClampArrow(new RegionPoint(0.9, 0), 2);
 
-        Assert.Equal(WaterModel.MaxArrow, Math.Abs(clamped.X * 2), 6);
+        Assert.Equal(ArrowModel.MaxArrow, Math.Abs(clamped.X * 2), 6);
         Assert.Equal(0, clamped.Y, 6);
     }
 
     [Fact]
     public void ClampArrow_TooShortIsLengthened()
     {
-        var clamped = WaterModel.ClampArrow(new RegionPoint(0, 0.001), 1);
+        var clamped = ArrowModel.ClampArrow(new RegionPoint(0, 0.001), 1);
 
-        Assert.Equal(WaterModel.MinArrow, clamped.Y, 6);
+        Assert.Equal(ArrowModel.MinArrow, clamped.Y, 6);
     }
 
     [Fact]
     public void ClampArrow_InRangeIsUnchanged()
     {
-        Assert.Equal(new RegionPoint(0.05, 0.1), WaterModel.ClampArrow(new RegionPoint(0.05, 0.1), 1));
+        Assert.Equal(new RegionPoint(0.05, 0.1), ArrowModel.ClampArrow(new RegionPoint(0.05, 0.1), 1));
     }
 
     [Fact]
