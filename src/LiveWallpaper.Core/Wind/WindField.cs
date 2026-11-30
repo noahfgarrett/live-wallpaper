@@ -14,8 +14,11 @@ public static class WindField
 {
     public const int Downscale = 4;
 
-    /// <summary>Peak sway as a fraction of the displayed image height, per image height of arrow. A starting value, tuned by eye.</summary>
-    public const double AmplitudePerArrow = 0.08;
+    /// <summary>
+    /// Peak sway as a fraction of the displayed image height, per image height of arrow. Tuned in the M6 spike (the
+    /// design's 0.08 gave about 3 px of visible tip swing at 1080 p; 0.12 gives about 5 px).
+    /// </summary>
+    public const double AmplitudePerArrow = 0.12;
 
     private const int Channels = 4;
     private const double HeightExponent = 1.5;

@@ -56,7 +56,7 @@ public sealed class WindFieldTests
 
         Assert.NotNull(one);
         Assert.NotNull(two);
-        Assert.Equal(0.1f * 0.08f * 400f, At(one, 200, 200).Peak, 3);
+        Assert.Equal(0.1f * 0.12f * 400f, At(one, 200, 200).Peak, 3);
         Assert.Equal(2 * At(one, 200, 200).Peak, At(two, 200, 200).Peak, 3);
     }
 
@@ -67,7 +67,7 @@ public sealed class WindFieldTests
         var image = WindField.Build(new RegionSet([Box(0.2, 0.2, 0.8, 0.8, new RegionPoint(0.1, 0))]), new RectangleF(0, 0, 800, 400), new Size(800, 400));
 
         Assert.NotNull(image);
-        Assert.Equal(0.2f * 0.08f * 400f, At(image, 400, 200).Peak, 3);
+        Assert.Equal(0.2f * 0.12f * 400f, At(image, 400, 200).Peak, 3);
     }
 
     [Fact]
@@ -84,7 +84,7 @@ public sealed class WindFieldTests
         var overlap = At(image, 240, 240);
         Assert.Equal(-1f, overlap.Dx, 3);
         Assert.Equal(0f, overlap.Dy, 3);
-        Assert.Equal(0.2f * 0.08f * 400f, overlap.Peak, 3);
+        Assert.Equal(0.2f * 0.12f * 400f, overlap.Peak, 3);
         Assert.Equal(1f, At(image, 40, 40).Dy, 3);
     }
 

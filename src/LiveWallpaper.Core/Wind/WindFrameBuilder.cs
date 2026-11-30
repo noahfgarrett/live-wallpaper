@@ -39,8 +39,8 @@ public struct WindFrameConstants
 
 public static class WindFrameBuilder
 {
-    /// <summary>Gust fronts cross the displayed image height in this many seconds. A starting value, tuned by eye.</summary>
-    private const double WaveSecondsPerImageHeight = 2.5;
+    /// <summary>How fast a gust front travels, in pixels per second per 1080 px of displayed image height. Tuned in the M6 spike.</summary>
+    private const double WaveSpeedAtReference = 300;
 
     /// <param name="clock">The gust clock, already stepped for this frame.</param>
     /// <param name="settings">The wind settings.</param>
@@ -60,7 +60,7 @@ public static class WindFrameBuilder
         result.Sway = (float)(SnowModel.ClampPct(settings.SwayPct) / 100);
         result.Flutter = (float)(SnowModel.ClampPct(settings.FlutterPct) / 100);
         result.Scale = (float)(target.Height / (double)SnowModel.ReferenceHeightPx);
-        result.WaveSpeed = (float)(imageBounds.Height / WaveSecondsPerImageHeight);
+        result.WaveSpeed = (float)(WaveSpeedAtReference * imageBounds.Height / SnowModel.ReferenceHeightPx);
         result.FieldUvPerPx = new Vector2(
             (float)(1.0 / (WindField.Downscale * (double)Math.Max(1, fieldSize.Width))),
             (float)(1.0 / (WindField.Downscale * (double)Math.Max(1, fieldSize.Height))));

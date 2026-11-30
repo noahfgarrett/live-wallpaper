@@ -8,6 +8,11 @@ public sealed class WindGustClockTests
 {
     private const double Dt = 1.0 / 60;
 
+    // The tuned gust sines (0.11, 0.23 and 0.047 Hz) as whole cycles per 3600 s, and the 2 s flutter cycle. Literal on
+    // purpose: the closed forms below check the clock against these values, not against its own constants.
+    private static readonly int[] s_expectedCycles = [396, 828, 169];
+    private const double ExpectedFlutterSeconds = 2;
+
     private static bool IsUnit(double v) => double.IsFinite(v) && v is >= 0 and <= 1;
 
     private static void AssertAllBounded(WindGustClock clock, double g)
@@ -66,10 +71,10 @@ public sealed class WindGustClockTests
         double[] actual = [clock.Phase0, clock.Phase1, clock.Phase2];
         for (var i = 0; i < 3; i++)
         {
-            var expected = ((WindGustClock.CyclesPerPeriod[i] * period) + seeds[i]) % 1;
+            var expected = ((s_expectedCycles[i] * period) + seeds[i]) % 1;
             Assert.True(CircularDistance(expected, actual[i]) < 1e-5, $"phase {i}: expected {expected}, actual {actual[i]}");
         }
-        var flutter = (elapsedSec / WindGustClock.FlutterSeconds) % 1;
+        var flutter = (elapsedSec / ExpectedFlutterSeconds) % 1;
         Assert.True(CircularDistance(flutter, clock.FlutterPhase) < 1e-5, $"flutter: expected {flutter}, actual {clock.FlutterPhase}");
     }
 
@@ -184,7 +189,20 @@ public sealed class WindGustClockTests
         clock.Step(Dt, 90);
         WindFrameBuilder.Build(clock, new WindSettings(true, 50, 90, 50), bounds, size, new Size(480, 270), ref constants);
 
-        Assert.True(CircularDistance(before, constants.Phase0) < 2 * Dt * WindGustClock.MaxCyclesPerSecond);
+        Assert.True(CircularDistance(before, constants.Phase0) < 2 * Dt * 828 / 3600.0);
+    }
+
+    [Theory]
+    [InlineData(1080, 300)]
+    [InlineData(2160, 600)]
+    [InlineData(540, 150)]
+    public void FrameBuilder_WaveSpeed_Is300PxPerSecondPer1080PxOfImage(float imageHeight, float expectedPxPerSec)
+    {
+        var constants = new WindFrameConstants();
+
+        WindFrameBuilder.Build(new WindGustClock(1), new WindSettings(), new RectangleF(0, -100, 1920, imageHeight), new Size(1920, 1080), new Size(480, 270), ref constants);
+
+        Assert.Equal(expectedPxPerSec, constants.WaveSpeed, 3);
     }
 
     [Fact]

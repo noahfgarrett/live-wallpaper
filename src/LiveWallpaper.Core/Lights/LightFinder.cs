@@ -22,6 +22,14 @@ public static class LightFinder
     private const float DescentTolerance = 0.02f;
     private const byte MaskThreshold = 128;
     private const int SeedQuantum = 2048;
+    // The colour is the mean of the 7 × 7 window: bulb cores are clipped to white, and the window takes in the warm glow.
+    private const int ColourHalfWindow = 3;
+
+    // The isolation ring (IsIsolated): radius max(4, Rmax + 1) px, one sample per pixel of circumference (at least 24).
+    private const int MinRingSamples = 24;
+    private const double MinRingRadiusPx = 4;
+    private const int RingMaxRuns = 2;
+    private const double RingMaxFraction = 0.25;
 
     private readonly record struct Peak(float Luminance, int X, int Y);
 
@@ -64,11 +72,12 @@ public static class LightFinder
 
         var s = Math.Clamp(sensitivityPct, 0, 100) / 100;
         var scale = height / ReferenceHeight;
-        var lMin = (float)Lerp(0.92, 0.55, s);
+        var lMin = (float)Lerp(0.97, 0.80, s);
         var deltaL = (float)Lerp(0.30, 0.10, s);
         var maxRadius = Lerp(4, 14, s) * scale;
         var boxRadius = (int)Math.Round(BoxRadiusAtReference * scale);
         var minSeparation = Math.Max(MinSeparationPx, MinSeparationAtReference * scale);
+        var ring = new Ring(Math.Max(MinRingRadiusPx, maxRadius + 1));
         // The scanned area is padded by what the box blur and a bulb's measuring can reach.
         var measureReach = (2 * (int)Math.Ceiling(maxRadius)) + 1;
 
@@ -114,6 +123,10 @@ public static class LightFinder
                 continue;
             }
             var background = BoxAverage(table, area, peak.X, peak.Y, boxRadius);
+            if (!IsIsolated(luminance, area, peak, background, ring))
+            {
+                continue;
+            }
             var isBulb = TryMeasure(luminance, claimed, queue, area, peak, background, maxRadius, out var cx, out var cy, out var radius);
             if (!isBulb)
             {
@@ -134,6 +147,65 @@ public static class LightFinder
     private readonly record struct Area(int X, int Y, int Width, int Height);
 
     private static double Lerp(double from, double to, double t) => from + ((to - from) * t);
+
+    /// <summary>
+    /// The isolation ring test. A bulb is a spot: on a ring just outside the largest allowed bulb, the pixels above
+    /// B + 0.5 × (L − B) form at most two arcs (the string it hangs on, crossing the ring twice, or its neighbours on
+    /// that string), and those arcs cover at most a quarter of the ring. Speckled snow crosses the ring as many short
+    /// arcs, and the edge of a bright area as one long arc. Pixels outside the area count as dark.
+    /// </summary>
+    private static bool IsIsolated(float[] luminance, Area area, Peak peak, float background, Ring ring)
+    {
+        var threshold = background + (BlobFraction * (peak.Luminance - background));
+        var samples = ring.Offsets.Length;
+        var bright = 0;
+        var runs = 0;
+        var first = false;
+        var previous = false;
+        for (var i = 0; i < samples; i++)
+        {
+            var (dx, dy) = ring.Offsets[i];
+            var x = peak.X + dx - area.X;
+            var y = peak.Y + dy - area.Y;
+            var isBright = x >= 0 && y >= 0 && x < area.Width && y < area.Height && luminance[(y * area.Width) + x] > threshold;
+            if (isBright)
+            {
+                bright++;
+                if (!previous)
+                {
+                    runs++;
+                }
+            }
+            if (i == 0)
+            {
+                first = isBright;
+            }
+            previous = isBright;
+        }
+        // An arc that crosses the ring's first sample was counted twice, once at each end.
+        if (first && previous && runs > 1)
+        {
+            runs--;
+        }
+        return runs <= RingMaxRuns && bright <= RingMaxFraction * samples;
+    }
+
+    /// <summary>The pixel offsets of a ring, about one sample per pixel of its circumference and never fewer than 24.</summary>
+    private sealed class Ring
+    {
+        public Ring(double radius)
+        {
+            var count = Math.Max(MinRingSamples, (int)Math.Ceiling(2 * Math.PI * radius));
+            Offsets = new (int X, int Y)[count];
+            for (var i = 0; i < count; i++)
+            {
+                var angle = 2 * Math.PI * i / count;
+                Offsets[i] = ((int)Math.Round(radius * Math.Cos(angle)), (int)Math.Round(radius * Math.Sin(angle)));
+            }
+        }
+
+        public (int X, int Y)[] Offsets { get; }
+    }
 
     /// <summary>The pixel bounds of everything the mask shows; false when it shows nothing.</summary>
     private static bool TryFindMaskBounds(MaskImage mask, int width, int height, out int x0, out int y0, out int x1, out int y1)
@@ -313,9 +385,9 @@ public static class LightFinder
         var sumR = 0;
         var sumG = 0;
         var sumB = 0;
-        for (var y = Math.Max(0, py - 1); y <= Math.Min(height - 1, py + 1); y++)
+        for (var y = Math.Max(0, py - ColourHalfWindow); y <= Math.Min(height - 1, py + ColourHalfWindow); y++)
         {
-            for (var x = Math.Max(0, px - 1); x <= Math.Min(width - 1, px + 1); x++)
+            for (var x = Math.Max(0, px - ColourHalfWindow); x <= Math.Min(width - 1, px + ColourHalfWindow); x++)
             {
                 var i = (y * stride) + (x * 4);
                 sumB += bgra[i];

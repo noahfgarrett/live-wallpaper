@@ -100,6 +100,38 @@ public sealed class LightFinderTests
             }
         }
 
+        /// <summary>
+        /// Snow in sunlight: a mid-bright (0.5) rectangle where a quarter of the pixels are bright specks with
+        /// luminance 0.75 to 1.0, at random, from a fixed seed.
+        /// </summary>
+        public void Snow(int left, int top, int right, int bottom, int seed)
+        {
+            var random = new Random(seed);
+            for (var y = top; y < bottom; y++)
+            {
+                for (var x = left; x < right; x++)
+                {
+                    var value = random.NextDouble() < 0.25 ? 0.75 + (0.25 * random.NextDouble()) : 0.5;
+                    var level = (byte)Math.Round(value * 255);
+                    Set(x, y, level, level, level);
+                }
+            }
+        }
+
+        /// <summary>Needles on a dark tree: every pixel of the rectangle gets a random luminance from 0.03 to 0.20.</summary>
+        public void DarkTree(int left, int top, int right, int bottom, int seed)
+        {
+            var random = new Random(seed);
+            for (var y = top; y < bottom; y++)
+            {
+                for (var x = left; x < right; x++)
+                {
+                    var level = (byte)Math.Round((0.03 + (0.17 * random.NextDouble())) * 255);
+                    Set(x, y, level, level, level);
+                }
+            }
+        }
+
         public LightList Find(RegionSet regions, double sensitivityPct) =>
             LightFinder.Find(Pixels, W, H, Stride, regions, sensitivityPct);
     }
@@ -307,6 +339,83 @@ public sealed class LightFinderTests
         }
     }
 
+    /// <summary>
+    /// Before the isolation ring test and the stricter Lmin, this patch gave 1447, 1680 and 1683 "lights" at
+    /// sensitivity 0, 50 and 100. Now it gives 31, 3 and 1; at most 1/40 of the old count is allowed.
+    /// </summary>
+    [Theory]
+    [InlineData(0, 1447)]
+    [InlineData(50, 1680)]
+    [InlineData(100, 1683)]
+    public void Find_SpeckledSnow_AlmostNoLights(double sensitivityPct, int countBeforeRingTest)
+    {
+        var image = new TestImage(Width, Height);
+        image.Snow(300, 400, 500, 600, 11);
+
+        var list = image.Find(WholeImage, sensitivityPct);
+
+        Assert.True(list.Bulbs.Count * 40 <= countBeforeRingTest, $"found {list.Bulbs.Count} lights in the snow at sensitivity {sensitivityPct}");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(50)]
+    [InlineData(100)]
+    public void Find_IsolatedBulbsOnADarkTree_AllFound(double sensitivityPct)
+    {
+        var image = new TestImage(Width, Height);
+        image.DarkTree(100, 100, 700, 1000, 3);
+        var centres = new List<(int X, int Y)>();
+        for (var y = 160; y < 1000; y += 120)
+        {
+            for (var x = 160; x < 700; x += 140)
+            {
+                centres.Add((x + ((y / 120) % 2 * 50), y));
+            }
+        }
+        foreach (var (x, y) in centres)
+        {
+            image.Disc(x, y, 1.5, 1.0);
+        }
+
+        var list = image.Find(WholeImage, sensitivityPct);
+
+        Assert.Equal(centres.Count, list.Bulbs.Count);
+        foreach (var (x, y) in centres)
+        {
+            Assert.Contains(list.Bulbs, b =>
+            {
+                var (bx, by) = Px(b, Width, Height);
+                return Math.Abs(bx - (x + 0.5)) <= 1 && Math.Abs(by - (y + 0.5)) <= 1;
+            });
+        }
+    }
+
+    [Fact]
+    public void Find_BulbsAtTheImageCorners_Found()
+    {
+        // Most of their isolation ring falls outside the image, which counts as dark.
+        var image = new TestImage(Width, Height);
+        image.Disc(2, 2, 1.5, 1.0);
+        image.Disc(Width - 3, Height - 3, 1.5, 1.0);
+
+        Assert.Equal(2, image.Find(WholeImage, 50).Bulbs.Count);
+    }
+
+    [Fact]
+    public void Find_ClippedWhiteCoreInAWarmGlow_TakesTheGlowColour()
+    {
+        var image = new TestImage(Width, Height);
+        image.Disc(400, 500, 3.5, 1.0, 0.7, 0.35);
+        image.Disc(400, 500, 1.5, 1.0);
+
+        var bulb = Assert.Single(image.Find(WholeImage, 50).Bulbs);
+
+        Assert.Equal(1f, bulb.R, 3);
+        Assert.True(bulb.G < 0.85f, $"G={bulb.G}");
+        Assert.True(bulb.B < 0.6f, $"B={bulb.B}");
+    }
+
     [Fact]
     public void Find_SameBulbSameSeed_AfterRegionsChange()
     {
@@ -330,15 +439,16 @@ public sealed class LightFinderTests
     [Fact]
     public void Find_ColourIsNormalized()
     {
+        // A pale amber (luminance 0.90, above Lmin 0.885 at sensitivity 50) disc big enough to fill the 7 × 7 colour window.
         var image = new TestImage(Width, Height);
-        image.Disc(400, 500, 2, 1.0, 0.7, 0.35);
+        image.Disc(400, 500, 4.5, 1.0, 0.9, 0.6);
 
         var bulb = Assert.Single(image.Find(WholeImage, 50).Bulbs);
 
         Assert.Equal(1f, Math.Max(bulb.R, Math.Max(bulb.G, bulb.B)), 3);
         Assert.Equal(1f, bulb.R, 2);
-        Assert.Equal(0.7f, bulb.G, 2);
-        Assert.Equal(0.35f, bulb.B, 2);
+        Assert.Equal(0.9f, bulb.G, 2);
+        Assert.Equal(0.6f, bulb.B, 2);
     }
 
     [Fact]

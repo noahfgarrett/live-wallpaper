@@ -12,14 +12,20 @@ public sealed class WindGustClock
     /// <summary>The period the clock wraps at, in seconds.</summary>
     public const double PeriodSeconds = 3600;
 
-    /// <summary>The seconds one flutter cycle takes. It is exempt from whole-cycles-per-period quantization: the CPU wraps its phase in double.</summary>
-    public const double FlutterSeconds = 1.7;
+    /// <summary>The seconds one flutter cycle takes: 1800 whole cycles per period.</summary>
+    public const double FlutterSeconds = 2;
 
-    /// <summary>Whole cycles per period: WindModel's 0.071, 0.113 and 0.029 Hz, rounded (255.6, 406.8, 104.4).</summary>
-    public static readonly IReadOnlyList<int> CyclesPerPeriod = [256, 407, 104];
+    /// <summary>
+    /// Whole cycles per period: 0.11, 0.23 and 0.047 Hz (periods of about 9, 4 and 21 s), rounded (396, 828, 169.2).
+    /// Tuned in the M6 spike: WindModel's slower rain-wind sines read as no motion on a tree.
+    /// </summary>
+    public static readonly IReadOnlyList<int> CyclesPerPeriod = [396, 828, 169];
 
     /// <summary>The fastest of the three sines, in cycles per second.</summary>
-    public const double MaxCyclesPerSecond = 407 / PeriodSeconds;
+    public const double MaxCyclesPerSecond = 828 / PeriodSeconds;
+
+    /// <summary>PeriodSeconds / FlutterSeconds.</summary>
+    private const int FlutterCyclesPerPeriod = 1800;
 
     private static readonly double[] s_weights = [1, 0.6, 0.4];
     private readonly double[] _seedPhases = new double[3];
@@ -40,7 +46,7 @@ public sealed class WindGustClock
     public double Phase1 { get; private set; }
     public double Phase2 { get; private set; }
 
-    /// <summary>The flutter phase in [0, 1), one cycle per <see cref="FlutterSeconds"/>.</summary>
+    /// <summary>The flutter phase in [0, 1), one cycle per <see cref="FlutterSeconds"/>: <c>frac(1800 * frac(t / PeriodSeconds))</c>.</summary>
     public double FlutterPhase { get; private set; }
 
     /// <summary>
@@ -61,7 +67,6 @@ public sealed class WindGustClock
     {
         var dt = double.IsFinite(dtSec) ? Math.Max(0, dtSec) : 0;
         _period = Wrap(_period + (dt / PeriodSeconds));
-        FlutterPhase = Wrap(FlutterPhase + (dt / FlutterSeconds));
         UpdatePhases();
         return Gust(Phase0, Phase1, Phase2, SnowModel.ClampPct(gustsPct) / 100);
     }
@@ -71,6 +76,7 @@ public sealed class WindGustClock
         Phase0 = Wrap((CyclesPerPeriod[0] * _period) + _seedPhases[0]);
         Phase1 = Wrap((CyclesPerPeriod[1] * _period) + _seedPhases[1]);
         Phase2 = Wrap((CyclesPerPeriod[2] * _period) + _seedPhases[2]);
+        FlutterPhase = Wrap(FlutterCyclesPerPeriod * _period);
     }
 
     private static double Wrap(double value)
