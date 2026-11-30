@@ -204,6 +204,13 @@ public sealed class LightsFrameBuilderTests
     }
 
     [Fact]
+    public void LightsFrameConstants_WindOnFollowsRate()
+    {
+        // Lights.hlsl reads windOn at byte 40.
+        Assert.Equal(40, (int)Marshal.OffsetOf<LightsFrameConstants>(nameof(LightsFrameConstants.WindOn)));
+    }
+
+    [Fact]
     public void Structs_AreSixteenByteAligned()
     {
         Assert.Equal(0, Marshal.SizeOf<LightsFrameConstants>() % 16);

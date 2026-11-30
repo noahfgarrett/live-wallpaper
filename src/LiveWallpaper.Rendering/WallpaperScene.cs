@@ -131,7 +131,9 @@ public sealed class WallpaperScene : IDisposable
                 }
             }
         }
+        // Effects bind their inputs (and Lights its bulbs and the wind views) to these slots; never leave them bound.
         _gpu.Context.PSUnsetShaderResources(0, EffectInputSlots);
+        _gpu.Context.VSUnsetShaderResources(0, EffectInputSlots);
         if (frame is null)
         {
             _frameCopy.Release();

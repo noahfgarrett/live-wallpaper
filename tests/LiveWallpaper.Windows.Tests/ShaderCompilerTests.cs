@@ -44,6 +44,16 @@ public sealed class ShaderCompilerTests
         Assert.False(ShaderCompiler.Compile(WindEffect.ShaderResource, entryPoint, profile).IsEmpty);
     }
 
+    [Theory]
+    [InlineData("VSMain", "vs_5_0")]
+    [InlineData("PSMain", "ps_5_0")]
+    public void Lights_Compiles(string entryPoint, string profile)
+    {
+        WindowsOnly.Require();
+
+        Assert.False(ShaderCompiler.Compile(LightsEffect.ShaderResource, entryPoint, profile).IsEmpty);
+    }
+
     [Fact]
     public void ResolveIncludes_InlinesTheEmbeddedInclude()
     {

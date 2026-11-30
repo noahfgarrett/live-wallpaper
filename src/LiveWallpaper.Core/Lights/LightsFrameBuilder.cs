@@ -27,7 +27,9 @@ public struct LightsFrameConstants
     /// get real seconds, so the rise and decay keep their length at any How often.
     /// </summary>
     public float Rate;
-    public float Padding1;
+
+    /// <summary>1 when the Wind effect drew this frame and its field is bound for the bulbs to sway with; else 0. Set by the renderer.</summary>
+    public float WindOn;
     public float Padding2;
 }
 
