@@ -22,6 +22,8 @@ public partial class EditorView : UserControl
     private static readonly TimeSpan SaveDelay = TimeSpan.FromMilliseconds(500);
     private static readonly TimeSpan LiveUpdateInterval = TimeSpan.FromMilliseconds(33);
     private static readonly TimeSpan FeatherCommitDelay = TimeSpan.FromMilliseconds(400);
+    // About one preview frame: the tint is copied for the render thread at most this often while a stroke grows.
+    private static readonly TimeSpan WandTintInterval = TimeSpan.FromMilliseconds(16);
     private const string WandRegionLimitMessage = "That would need more than 16 regions; the smallest pieces were left out.";
     private const string WandSimplifiedMessage = "The outline was simplified to fit 64 corners.";
 
@@ -38,6 +40,7 @@ public partial class EditorView : UserControl
     private readonly UpdateCoalescer<SparkleSettings> _liveSparkle;
     private readonly Dictionary<EffectKind, UpdateCoalescer<RegionSet>> _liveRegions = [];
     private readonly DispatcherTimer _featherCommit = new() { Interval = FeatherCommitDelay };
+    private readonly DispatcherTimer _wandTintTimer = new(DispatcherPriority.Render) { Interval = WandTintInterval };
     private readonly Dictionary<EffectKind, RegionEditor> _editors = [];
     private readonly WandTool _wand = new();
     private readonly double _aspect;
@@ -65,7 +68,8 @@ public partial class EditorView : UserControl
     private int _tintCount;
     private bool _tintIsRemove;
     private bool _isTintShown;
-    private bool _isTintQueued;
+    // What the wand controls last showed, so a brush sample that changes none of it doesn't re-sync them.
+    private (bool IsOn, bool IsAvailable, double TolerancePct) _wandShown;
     // The wand message StatusText shows, so clearing it never wipes another message.
     private string? _wandStatus;
 
@@ -120,6 +124,7 @@ public partial class EditorView : UserControl
                 regions => _engine.SendAsync(new UpdateRegions(_item.Id, kind, regions), CancellationToken.None), LiveUpdateInterval);
         }
         _featherCommit.Tick += (_, _) => CommitFeather();
+        _wandTintTimer.Tick += (_, _) => PushWandTint();
         _wand.Changed += (_, _) => OnWandChanged();
         Preview.PointerInput += OnPreviewPointer;
         Preview.PixelSizeChanged += (_, _) => ShowCamera(_camera.Resize(Preview.PixelSize), force: true);
@@ -218,6 +223,7 @@ public partial class EditorView : UserControl
         }
         _saveTimer.Stop();
         _featherCommit.Stop();
+        _wandTintTimer.Stop();
         // Drops the wand's copy of the photo, and a decode still running never hands one back.
         _wandDecode?.Cancel();
         _wandDecode?.Dispose();
@@ -808,13 +814,17 @@ public partial class EditorView : UserControl
             ActiveEditor.SetView(_regionView);
         }
         _wasWandOn = _wand.IsOn;
-        SyncWandControls();
+        if (_wandShown != (_wand.IsOn, _wand.IsAvailable, _wand.TolerancePct))
+        {
+            SyncWandControls();
+        }
         UpdateWandTint();
     }
 
     /// <summary>Makes the toggle, the tolerance slider and the help text follow the wand, whatever turned it on or off.</summary>
     private void SyncWandControls()
     {
+        _wandShown = (_wand.IsOn, _wand.IsAvailable, _wand.TolerancePct);
         var isGlass = ModeOf(_activeTab) == RegionEditMode.Plane;
         MagicWandToggle.Visibility = isGlass ? Visibility.Collapsed : Visibility.Visible;
         MagicWandToggle.IsEnabled = _wand.IsAvailable;
@@ -842,12 +852,14 @@ public partial class EditorView : UserControl
 
     /// <summary>
     /// Tints the stroke's grab in the preview. The render thread gets its own copy, since the wand grows the grab in place;
-    /// copies are made at most once per dispatcher pass and only when the grab grew. Clearing is immediate.
+    /// a stroke's first grab is shown at once, then <see cref="_wandTintTimer"/> copies it at most once per frame, and only
+    /// when it grew, until the stroke ends. Clearing is immediate; the outline the grab made replaces the tint.
     /// </summary>
     private void UpdateWandTint()
     {
         if (_wand.LiveGrab is null)
         {
+            _wandTintTimer.Stop();
             _tintSource = null;
             if (_isTintShown)
             {
@@ -856,19 +868,19 @@ public partial class EditorView : UserControl
             }
             return;
         }
-        if (!_isTintQueued)
+        if (!_wandTintTimer.IsEnabled)
         {
-            _isTintQueued = true;
-            _ = Dispatcher.InvokeAsync(PushWandTint, DispatcherPriority.Render);
+            PushWandTint();
+            _wandTintTimer.Start();
         }
     }
 
     private void PushWandTint()
     {
-        _isTintQueued = false;
         if (_wand.LiveGrab is not { } grab)
         {
-            // The stroke ended before this ran; the tint was cleared then.
+            // The stroke ended without a Changed reaching here; nothing is left to tint.
+            _wandTintTimer.Stop();
             return;
         }
         var isRemove = _wand.IsRemoving;
