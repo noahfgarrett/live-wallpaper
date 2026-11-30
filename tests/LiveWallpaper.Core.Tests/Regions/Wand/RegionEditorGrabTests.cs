@@ -595,6 +595,68 @@ public sealed class RegionEditorGrabTests
         Assert.True(region.Points.Max(p => p.X) > 0.64, "The grab was not added.");
     }
 
+    private static (Region Region, double SpikeTipX) SpikedSquare()
+    {
+        // A full-size work image (min piece 1,398 px). A square with a rectangular spike, 10 px high and 130 px long,
+        // out of its left side at y = 682.
+        const int width = 2048;
+        const int height = 1365;
+        RegionPoint[] spiked =
+        [
+            new(0.4, 0.3), new(0.6, 0.3), new(0.6, 0.7), new(0.4, 0.7),
+            new(0.4, 687.0 / height), new((0.4 * width - 130) / width, 687.0 / height),
+            new((0.4 * width - 130) / width, 677.0 / height), new(0.4, 677.0 / height),
+        ];
+        Assert.True(OutlineTracer.IsSimple(spiked));
+        return (new Region(spiked), spiked[5].X);
+    }
+
+    private static PixelMask FullSizeBox(int left, int top, int right, int bottom)
+    {
+        var mask = new PixelMask(2048, 1365);
+        for (var y = top; y < bottom; y++)
+        {
+            for (var x = left; x < right; x++)
+            {
+                mask[x, y] = true;
+            }
+        }
+        return mask;
+    }
+
+    [Fact]
+    public void RemovingAStripAcrossASpike_DropsTheTipFragmentBelowTheMinimumPieceSize()
+    {
+        var (region, tipX) = SpikedSquare();
+        var editor = new RegionEditor(new RegionSet([region]));
+        var grab = FullSizeBox(759, 632, 779, 732);
+        var fullImage = new PixelRect(0, 0, 2048, 1365);
+
+        var outcome = editor.ApplyGrab(new WandGrabRequest(grab, new(769.0 / 2048, 682.0 / 1365), IsRemove: true, IsNewRegion: false, GrowPx: 0, fullImage));
+
+        Assert.IsType<GrabOutcome.Applied>(outcome);
+        var result = Assert.Single(editor.State.Regions);
+        Assert.True(result.Points.Min(p => p.X) > tipX + (50.0 / 2048), "The cut-off tip came back.");
+    }
+
+    [Fact]
+    public void RemovingAStripAcrossASpikeAndABiteOfTheBody_TakesBoth()
+    {
+        var (region, tipX) = SpikedSquare();
+        var editor = new RegionEditor(new RegionSet([region]));
+        var biteTop = 400;
+        var grab = FullSizeBox(759, 632, 779, 732);
+        grab.UnionWith(FullSizeBox(900, biteTop, 1000, 460));
+        var fullImage = new PixelRect(0, 0, 2048, 1365);
+
+        var outcome = editor.ApplyGrab(new WandGrabRequest(grab, new(769.0 / 2048, 682.0 / 1365), IsRemove: true, IsNewRegion: false, GrowPx: 0, fullImage));
+
+        Assert.IsType<GrabOutcome.Applied>(outcome);
+        var result = Assert.Single(editor.State.Regions);
+        Assert.True(result.Points.Min(p => p.X) > tipX + (50.0 / 2048), "The cut-off tip came back.");
+        Assert.True(Area(result) < Area(region) - (100.0 * 50 / (2048 * 1365)), "The bite was not removed.");
+    }
+
     [Fact]
     public void AddingToOneEndOfAHairlineNeck_KeepsTheFarEndInTheSameRegion()
     {

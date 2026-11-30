@@ -251,7 +251,15 @@ internal sealed class GrabShaper
         unchanged.ExceptWith(unjoined);
         var dropped = combined.Clone();
         dropped.ExceptWith(kept);
-        unchanged.UnionWith(dropped);
+        // A dropped piece the grab touches is the grab's own doing (a removal split it off), so it is not unchanged.
+        // Pieces fills holes, hence the intersection with what was dropped.
+        foreach (var piece in dropped.Pieces(1).Where(p => !p.Overlaps(near)))
+        {
+            var filledHoles = piece.Clone();
+            filledHoles.ExceptWith(dropped);
+            piece.ExceptWith(filledHoles);
+            unchanged.UnionWith(piece);
+        }
         unchanged.ExceptWith(near);
 
         var outline = OutlineMerge.Merge(
