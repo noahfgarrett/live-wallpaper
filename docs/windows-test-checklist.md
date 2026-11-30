@@ -378,8 +378,8 @@ Use the snowy alpine cabin photo. Open the editor on the Wind tab. The wand butt
 4. **Smoke as water.** On the Water tab, grab the chimney smoke with the wand.
    - Expected: it becomes a water region with the default arrow, pointing down.
    - Result:
-5. **Hand-tuned corner.** On the Wind tab, drag one corner of the pine's region to a place of your own, well away from the branch you'll click next, and note it. Then click a branch the region doesn't cover yet.
-   - Expected: the branch joins the region, and the corner you moved stays exactly where you put it.
+5. **Hand-tuned corner.** On the Wind tab, drag one corner of the pine's region to a place of your own, well away from the branch you'll click next, and note it. Also add a corner on the far side and drag it out into a long, thin spike. Then click a branch the region doesn't cover yet.
+   - Expected: the branch joins the region, and the corner you moved and the spike's tip stay exactly where you put them.
    - Result:
 6. **Shift-click.** With the pine's region selected, Shift-click the roof.
    - Expected: the roof becomes a new region, which is then selected. The pine's region is unchanged.
@@ -387,8 +387,8 @@ Use the snowy alpine cabin photo. Open the editor on the Wind tab. The wand butt
 7. **Esc twice.** With a region selected and the wand on, press Esc, then Esc again.
    - Expected: the first Esc clears the selection and the wand stays on. The second turns the wand off, and the toggle pops up and **Tolerance** and the help line go away. With the wand off and a region selected, Esc clears the selection.
    - Result:
-8. **Alt-remove.** Turn the wand on, then Alt-drag across the middle of a tall region.
-   - Expected: a red tint shows while you press. The region splits into two, each with its own arrow on the Wind or Water tab. Releasing Alt doesn't open the window's menu bar or move focus to it. Alt-dragging across a small region removes it completely.
+8. **Alt-remove.** Turn the wand on, then Alt-drag across the middle of a tall region. Then, with a different region selected, Alt-click inside the tall region's part that is left. Finally, after Alt-dragging a small region away completely, Alt-click the same spot again.
+   - Expected: a red tint shows while you press. The region splits into two, each with its own arrow on the Wind or Water tab. Releasing Alt doesn't open the window's menu bar or move focus to it. Alt-dragging across a small region removes it completely. The Alt-click with another region selected removes from the region you clicked in, and the selected region is unchanged. The second Alt-click on the small region's spot changes nothing, and the status line says "Nothing was removed."
    - Result:
 9. **Undo.** Press Ctrl+Z after the grab in step 3, after step 8, and once more.
    - Expected: each click or stroke is one undo step, and Undo returns the regions to exactly how they were before it (same corners). Ctrl+Y brings the change back.
@@ -396,25 +396,31 @@ Use the snowy alpine cabin photo. Open the editor on the Wind tab. The wand butt
 10. **17th region.** Make 16 regions with Shift-clicks on separate parts of the photo, then Shift-click a 17th.
     - Expected: no 17th region appears, and the status line shows "That would need more than 16 regions; the smallest pieces were left out." The message goes away on the next stroke.
     - Result:
-11. **Tint alignment.** Hold the mouse down on the pine without releasing, at Fit and then at 400 % zoom.
+11. **Nothing grabbed.** Set **Tolerance** to 0 and click a busy, speckled part of the photo, such as the snowy needles.
+    - Expected: if the click grabs only a speck, no region changes, there is no undo step, and the status line says "Nothing was grabbed. Try a higher Tolerance." At the default tolerance, clicks on the needles grab.
+    - Result:
+12. **A stroke reaching another region.** With the pine's region selected, press on the pine and brush onto another region, such as the roof.
+    - Expected: the pine's region grows where you brushed on the pine, and the roof's region grows where you brushed on the roof, keeping its own corners elsewhere. Anything grabbed in between joins the region it touches, or becomes a new region. One Ctrl+Z undoes all of it.
+    - Result:
+13. **Tint alignment.** Hold the mouse down on the pine without releasing, at Fit and then at 400 % zoom.
     - Expected: the tint sits exactly over the pixels under the cursor and lines up with the photo at both zooms. Scrolling the wheel or panning with the middle button during a held stroke cancels the stroke and leaves the regions unchanged.
     - Result:
-12. **Center scaling.** Set **Scaling** to **Center** with a photo larger than the display. Grab the pine, then apply it.
-    - Expected: the wand grabs only what the desktop shows, and the region lands on the same part of the photo in the preview and on the desktop.
+14. **Center scaling.** Set **Scaling** to **Center** with a photo larger than the display. Grab the pine, then apply it. Then set **Scaling** to **Fit** with a photo whose shape differs from the display, so bars show beside it, and click on a bar.
+    - Expected: the wand grabs only what the desktop shows, and the region lands on the same part of the photo in the preview and on the desktop. On the Wind tab, the region's outline doesn't reach past the part the desktop shows. The click on a bar does nothing: no tint, no change, no message.
     - Result:
-13. **W toggle.** Press W with the focus not in a text box, then again. Switch tabs, and turn **Show outlines** off.
-    - Expected: W turns the wand on and off. Switching tabs and hiding the outlines turn it off.
+15. **W toggle.** Press W with the focus not in a text box, then again. Switch tabs, and turn **Show outlines** off. Then, with the wand on and a region selected, open the **Scaling** dropdown and press Esc.
+    - Expected: W turns the wand on and off. Switching tabs and hiding the outlines turn it off. Esc with the dropdown open only closes the dropdown: the region stays selected and the wand stays on.
     - Result:
-14. **Handles.** With the wand on, drag a corner of the selected region, then its arrowhead, then press anywhere else in the photo.
+16. **Handles.** With the wand on, drag a corner of the selected region, then its arrowhead, then press anywhere else in the photo.
     - Expected: the corner and the arrowhead drag as they do with the wand off. Any other left press grabs. Right-drag, middle-drag and Space-drag pan the photo and never grab.
     - Result:
-15. **Glass.** Open the Glass tab.
+17. **Glass.** Open the Glass tab.
     - Expected: there is no wand button, and W does nothing. Going back to Wind shows it again.
     - Result:
-16. **Brushing feels smooth.** Zoom to Fit on a large photo (4000 pixels or more), and brush a long stroke across the snowy foreground, and then across the sky.
+18. **Brushing feels smooth.** Zoom to Fit on a large photo (4000 pixels or more), and brush a long stroke across the snowy foreground, and then across the sky.
     - Expected: the tint follows the cursor with no stalls or lag, and the preview keeps animating.
     - Result:
-17. **A photo it can't read.** Replace a library photo's file with a damaged one (or use a corrupt file) and open it in the editor.
+19. **A photo it can't read.** Replace a library photo's file with a damaged one (or use a corrupt file) and open it in the editor.
     - Expected: the wand button stays disabled with the tooltip "The magic wand couldn't read this photo." and the rest of the editor should still be usable.
     - Result:
 
