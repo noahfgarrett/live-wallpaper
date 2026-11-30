@@ -378,7 +378,7 @@ Use the snowy alpine cabin photo. Open the editor on the Wind tab. The wand butt
 4. **Smoke as water.** On the Water tab, grab the chimney smoke with the wand.
    - Expected: it becomes a water region with the default arrow, pointing down.
    - Result:
-5. **Hand-tuned corner.** On the Wind tab, drag one corner of the pine's region to a place of your own and note it. Then click a branch the region doesn't cover yet.
+5. **Hand-tuned corner.** On the Wind tab, drag one corner of the pine's region to a place of your own, well away from the branch you'll click next, and note it. Then click a branch the region doesn't cover yet.
    - Expected: the branch joins the region, and the corner you moved stays exactly where you put it.
    - Result:
 6. **Shift-click.** With the pine's region selected, Shift-click the roof.
@@ -387,14 +387,14 @@ Use the snowy alpine cabin photo. Open the editor on the Wind tab. The wand butt
 7. **Esc twice.** With a region selected and the wand on, press Esc, then Esc again.
    - Expected: the first Esc clears the selection and the wand stays on. The second turns the wand off, and the toggle pops up and **Tolerance** and the help line go away. With the wand off and a region selected, Esc clears the selection.
    - Result:
-8. **Alt-remove.** Turn the wand on, then Alt-click a stripe across the middle of a tall region.
+8. **Alt-remove.** Turn the wand on, then Alt-drag across the middle of a tall region.
    - Expected: a red tint shows while you press. The region splits into two, each with its own arrow on the Wind or Water tab. Releasing Alt doesn't open the window's menu bar or move focus to it. Alt-dragging across a small region removes it completely.
    - Result:
 9. **Undo.** Press Ctrl+Z after the grab in step 3, after step 8, and once more.
    - Expected: each click or stroke is one undo step, and Undo returns the regions to exactly how they were before it (same corners). Ctrl+Y brings the change back.
    - Result:
 10. **17th region.** Make 16 regions with Shift-clicks on separate parts of the photo, then Shift-click a 17th.
-    - Expected: no 17th region appears, and the status line shows "That would need more than 16 regions; the smallest pieces were left out." The message goes away on the next successful grab.
+    - Expected: no 17th region appears, and the status line shows "That would need more than 16 regions; the smallest pieces were left out." The message goes away on the next stroke.
     - Result:
 11. **Tint alignment.** Hold the mouse down on the pine without releasing, at Fit and then at 400 % zoom.
     - Expected: the tint sits exactly over the pixels under the cursor and lines up with the photo at both zooms. Scrolling the wheel or panning with the middle button during a held stroke cancels the stroke and leaves the regions unchanged.
@@ -415,7 +415,7 @@ Use the snowy alpine cabin photo. Open the editor on the Wind tab. The wand butt
     - Expected: the tint follows the cursor with no stalls or lag, and the preview keeps animating.
     - Result:
 17. **A photo it can't read.** Replace a library photo's file with a damaged one (or use a corrupt file) and open it in the editor.
-    - Expected: the wand button stays disabled with the tooltip "The magic wand couldn't read this photo." and the rest of the editor works.
+    - Expected: the wand button stays disabled with the tooltip "The magic wand couldn't read this photo." and the rest of the editor should still be usable.
     - Result:
 
 ## In-app updater
