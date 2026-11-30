@@ -12,7 +12,7 @@ public sealed class WindGustClock
     /// <summary>The period the clock wraps at, in seconds.</summary>
     public const double PeriodSeconds = 3600;
 
-    /// <summary>The seconds one flutter cycle takes.</summary>
+    /// <summary>The seconds one flutter cycle takes. It is exempt from whole-cycles-per-period quantization: the CPU wraps its phase in double.</summary>
     public const double FlutterSeconds = 1.7;
 
     /// <summary>Whole cycles per period: WindModel's 0.071, 0.113 and 0.029 Hz, rounded (255.6, 406.8, 104.4).</summary>

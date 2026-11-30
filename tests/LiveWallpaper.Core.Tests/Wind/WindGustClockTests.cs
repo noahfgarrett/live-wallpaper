@@ -7,17 +7,17 @@ namespace LiveWallpaper.Core.Tests.Wind;
 public sealed class WindGustClockTests
 {
     private const double Dt = 1.0 / 60;
-    private const double ThirtyDays = 30 * 24 * 3600.0;
 
     private static bool IsUnit(double v) => double.IsFinite(v) && v is >= 0 and <= 1;
 
     private static void AssertAllBounded(WindGustClock clock, double g)
     {
-        Assert.True(IsUnit(g), $"g={g}");
-        Assert.True(clock.Phase0 is >= 0 and < 1, $"Phase0={clock.Phase0}");
-        Assert.True(clock.Phase1 is >= 0 and < 1, $"Phase1={clock.Phase1}");
-        Assert.True(clock.Phase2 is >= 0 and < 1, $"Phase2={clock.Phase2}");
-        Assert.True(clock.FlutterPhase is >= 0 and < 1, $"FlutterPhase={clock.FlutterPhase}");
+        // Checked without building a message per call: this runs millions of times.
+        if (!IsUnit(g) || !(clock.Phase0 is >= 0 and < 1) || !(clock.Phase1 is >= 0 and < 1)
+            || !(clock.Phase2 is >= 0 and < 1) || !(clock.FlutterPhase is >= 0 and < 1))
+        {
+            Assert.Fail($"out of range: g={g} p0={clock.Phase0} p1={clock.Phase1} p2={clock.Phase2} flutter={clock.FlutterPhase}");
+        }
     }
 
     private static double CircularDistance(double a, double b)
@@ -33,13 +33,44 @@ public sealed class WindGustClockTests
     public void GustClock_StaysInUnitRange_After30Days(double gustsPct)
     {
         var clock = new WindGustClock(12345);
+        var seeds = new[] { clock.Phase0, clock.Phase1, clock.Phase2 };
 
-        // A single 30-day step, then real-time frames: stepping every frame for 30 days is 155 million calls.
-        AssertAllBounded(clock, clock.Step(ThirtyDays, gustsPct));
-        for (var i = 0; i < 3600; i++)
+        // One-second steps for 30 days; the phases are checked against a closed form of the total elapsed time.
+        const int Steps = 30 * 24 * 3600;
+        for (var i = 1; i <= Steps; i++)
         {
-            AssertAllBounded(clock, clock.Step(Dt, gustsPct));
+            AssertAllBounded(clock, clock.Step(1, gustsPct));
         }
+
+        AssertMatchesClosedForm(clock, seeds, Steps);
+    }
+
+    [Fact]
+    public void GustClock_FrameSizedSteps_MatchClosedForm()
+    {
+        var clock = new WindGustClock(777);
+        var seeds = new[] { clock.Phase0, clock.Phase1, clock.Phase2 };
+
+        const int Steps = 600000;
+        for (var i = 0; i < Steps; i++)
+        {
+            clock.Step(Dt, 70);
+        }
+
+        AssertMatchesClosedForm(clock, seeds, Steps * Dt);
+    }
+
+    private static void AssertMatchesClosedForm(WindGustClock clock, double[] seeds, double elapsedSec)
+    {
+        var period = (elapsedSec / WindGustClock.PeriodSeconds) % 1;
+        double[] actual = [clock.Phase0, clock.Phase1, clock.Phase2];
+        for (var i = 0; i < 3; i++)
+        {
+            var expected = ((WindGustClock.CyclesPerPeriod[i] * period) + seeds[i]) % 1;
+            Assert.True(CircularDistance(expected, actual[i]) < 1e-5, $"phase {i}: expected {expected}, actual {actual[i]}");
+        }
+        var flutter = (elapsedSec / WindGustClock.FlutterSeconds) % 1;
+        Assert.True(CircularDistance(flutter, clock.FlutterPhase) < 1e-5, $"flutter: expected {flutter}, actual {clock.FlutterPhase}");
     }
 
     [Fact]
@@ -72,20 +103,24 @@ public sealed class WindGustClockTests
     [Fact]
     public void GustClock_SliderChange_DoesNotJumpPhase()
     {
-        var clock = new WindGustClock(99);
-        for (var i = 0; i < 500; i++)
+        var swept = new WindGustClock(99);
+        var steady = new WindGustClock(99);
+        var differed = false;
+
+        for (var i = 0; i < 5000; i++)
         {
-            clock.Step(Dt, 0);
+            var gusts = i < 1000 ? 0 : (i * 37 % 101);
+            var gSwept = swept.Step(Dt, gusts);
+            var gSteady = steady.Step(Dt, 50);
+
+            Assert.Equal(steady.Phase0, swept.Phase0);
+            Assert.Equal(steady.Phase1, swept.Phase1);
+            Assert.Equal(steady.Phase2, swept.Phase2);
+            Assert.Equal(steady.FlutterPhase, swept.FlutterPhase);
+            differed |= gSwept != gSteady;
         }
-        var before = (clock.Phase0, clock.Phase1, clock.Phase2, clock.FlutterPhase);
 
-        clock.Step(Dt, 100);
-
-        var limit = 2 * Dt * WindGustClock.MaxCyclesPerSecond;
-        Assert.True(CircularDistance(before.Phase0, clock.Phase0) < limit);
-        Assert.True(CircularDistance(before.Phase1, clock.Phase1) < limit);
-        Assert.True(CircularDistance(before.Phase2, clock.Phase2) < limit);
-        Assert.True(CircularDistance(before.FlutterPhase, clock.FlutterPhase) < 2 * Dt / WindGustClock.FlutterSeconds);
+        Assert.True(differed, "only g should change with the slider");
     }
 
     [Fact]
@@ -117,17 +152,17 @@ public sealed class WindGustClockTests
         var settings = new WindSettings(true, 100, 100, 100);
         var constants = new WindFrameConstants();
 
-        clock.Step(ThirtyDays, settings.GustsPct);
-        for (var i = 0; i < 600; i++)
+        for (var i = 0; i < 30 * 24 * 3600; i++)
         {
-            clock.Step(Dt, settings.GustsPct);
+            clock.Step(1, settings.GustsPct);
             WindFrameBuilder.Build(clock, settings, new RectangleF(0, 0, 3840, 2160), new Size(3840, 2160), new Size(960, 540), ref constants);
         }
 
-        Assert.True(constants.Phase0 is >= 0 and < 1);
-        Assert.True(constants.Phase1 is >= 0 and < 1);
-        Assert.True(constants.Phase2 is >= 0 and < 1);
-        Assert.True(constants.FlutterPhase is >= 0 and < 1);
+        // (float)phase can round up to exactly 1; the shader fracs the phases.
+        Assert.True(constants.Phase0 is >= 0 and <= 1);
+        Assert.True(constants.Phase1 is >= 0 and <= 1);
+        Assert.True(constants.Phase2 is >= 0 and <= 1);
+        Assert.True(constants.FlutterPhase is >= 0 and <= 1);
         Assert.True(constants.Gusts is >= 0 and <= 1);
         Assert.True(constants.Sway is >= 0 and <= 1);
         Assert.True(constants.Flutter is >= 0 and <= 1);
