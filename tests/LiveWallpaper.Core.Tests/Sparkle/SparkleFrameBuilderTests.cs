@@ -8,6 +8,8 @@ namespace LiveWallpaper.Core.Tests.Sparkle;
 public sealed class SparkleFrameBuilderTests
 {
     private const double Dt = 1.0 / 60;
+    private const double LongDt = 1.7;
+    private const int LongSteps = 1524000;
 
     private static double CircularDistance(double a, double b)
     {
@@ -19,17 +21,19 @@ public sealed class SparkleFrameBuilderTests
     public void SparkleClock_StaysInUnitRange_After30Days()
     {
         var clock = new SparkleClock();
-        const int Steps = 30 * 24 * 3600;
-        for (var i = 1; i <= Steps; i++)
+        // 30 days at dt = 1.7 s: 2,590,800 s is 719.666... periods, so the closed form is clearly non-zero.
+        for (var i = 1; i <= LongSteps; i++)
         {
-            var phase = clock.Step(1);
+            var phase = clock.Step(LongDt);
             if (!(phase is >= 0 and < 1))
             {
                 Assert.Fail($"out of range at step {i}: {phase}");
             }
         }
 
-        Assert.True(CircularDistance(Steps / SparkleClock.PeriodSeconds % 1, clock.TimePhase) < 1e-9);
+        var expected = LongSteps * LongDt / SparkleClock.PeriodSeconds % 1;
+        Assert.True(expected > 0.1, "the oracle should not be near zero");
+        Assert.True(CircularDistance(expected, clock.TimePhase) < 1e-9, $"expected {expected}, actual {clock.TimePhase}");
     }
 
     [Fact]
@@ -63,13 +67,18 @@ public sealed class SparkleFrameBuilderTests
         var settings = new SparkleSettings(true, 100, 100);
         var constants = new SparkleFrameConstants();
 
-        for (var i = 0; i < 30 * 24 * 3600; i++)
+        for (var i = 1; i <= LongSteps; i++)
         {
-            clock.Step(1);
+            clock.Step(LongDt);
             SparkleFrameBuilder.Build(clock.TimePhase, settings, new RectangleF(0, 0, 3840, 2160), new Size(3840, 2160), true, ref constants);
+            // (float)phase can round up to exactly 1; the shader fracs the phase.
+            if (!(constants.TimePhase is >= 0 and <= 1))
+            {
+                Assert.Fail($"out of range at step {i}: {constants.TimePhase}");
+            }
         }
 
-        Assert.True(constants.TimePhase is >= 0 and <= 1);
+        Assert.Equal(LongSteps * LongDt / SparkleClock.PeriodSeconds % 1, constants.TimePhase, 1e-6);
         Assert.Equal(1f, constants.Amount);
         Assert.Equal(1.2f, constants.Intensity);
         Assert.Equal(2f, constants.Scale);

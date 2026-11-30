@@ -15,26 +15,32 @@ public sealed class LightsFrameBuilderTests
         return Math.Min(d, 1 - d);
     }
 
+    // 30 days at dt = 1.7 s: 1,524,000 steps is 2,590,800 s = 719.666... periods, so every closed-form phase is clearly non-zero.
+    private const double LongDt = 1.7;
+    private const int LongSteps = 1524000;
+
     [Theory]
-    [InlineData(0)]
-    [InlineData(40)]
-    [InlineData(100)]
-    public void LightsClock_StaysInUnitRange_After30Days(double howOftenPct)
+    [InlineData(0, 1.0)]
+    [InlineData(40, 1.5625)]
+    [InlineData(100, 10.0)]
+    public void LightsClock_StaysInUnitRange_After30Days(double howOftenPct, double expectedRate)
     {
         var clock = new LightsClock();
-        const int Steps = 30 * 24 * 3600;
-        for (var i = 1; i <= Steps; i++)
+        for (var i = 1; i <= LongSteps; i++)
         {
-            var time = clock.Step(1, howOftenPct);
+            var time = clock.Step(LongDt, howOftenPct);
             if (!(time is >= 0 and < 1) || !(clock.TwinklePhase is >= 0 and < 1))
             {
                 Assert.Fail($"out of range at step {i}: time={time} twinkle={clock.TwinklePhase}");
             }
         }
 
-        Assert.True(CircularDistance(Steps / LightsClock.PeriodSeconds % 1, clock.TimePhase) < 1e-9);
-        var expectedTwinkle = Steps * LightsClock.Rate(howOftenPct) / LightsClock.PeriodSeconds % 1;
-        Assert.True(CircularDistance(expectedTwinkle, clock.TwinklePhase) < 1e-9, $"expected {expectedTwinkle}, actual {clock.TwinklePhase}");
+        var elapsed = LongSteps * LongDt;
+        var expectedTime = elapsed / LightsClock.PeriodSeconds % 1;
+        var expectedTwinkle = elapsed * expectedRate / LightsClock.PeriodSeconds % 1;
+        Assert.True(expectedTime > 0.1 && expectedTwinkle > 0.1, "the oracle should not be near zero");
+        Assert.True(CircularDistance(expectedTime, clock.TimePhase) < 1e-9, $"time: expected {expectedTime}, actual {clock.TimePhase}");
+        Assert.True(CircularDistance(expectedTwinkle, clock.TwinklePhase) < 1e-9, $"twinkle: expected {expectedTwinkle}, actual {clock.TwinklePhase}");
     }
 
     [Fact]
@@ -47,15 +53,18 @@ public sealed class LightsFrameBuilderTests
             clock.Step(Dt, 70);
         }
 
+        // Rate(70) = 9 / (9 - 8.1 * 0.7) = 9 / 3.33
         var elapsed = Steps * Dt;
         Assert.True(CircularDistance(elapsed / LightsClock.PeriodSeconds % 1, clock.TimePhase) < 1e-9);
-        Assert.True(CircularDistance(elapsed * LightsClock.Rate(70) / LightsClock.PeriodSeconds % 1, clock.TwinklePhase) < 1e-9);
+        Assert.True(CircularDistance(elapsed * (9 / 3.33) / LightsClock.PeriodSeconds % 1, clock.TwinklePhase) < 1e-9);
     }
 
     [Fact]
-    public void Rate_RunsFromOneToTen()
+    public void Rate_RunsFromOneToTen_AlongTheLerpedPeriod()
     {
         Assert.Equal(1, LightsClock.Rate(0), 12);
+        Assert.Equal(9 / 6.975, LightsClock.Rate(25), 12);
+        Assert.Equal(9 / 4.95, LightsClock.Rate(50), 12);
         Assert.Equal(10, LightsClock.Rate(100), 12);
         Assert.Equal(LightsClock.MaxRate, LightsClock.Rate(100), 12);
     }
@@ -103,15 +112,20 @@ public sealed class LightsFrameBuilderTests
         var settings = new LightsSettings(true, 100, 100, 50);
         var constants = new LightsFrameConstants();
 
-        for (var i = 0; i < 30 * 24 * 3600; i++)
+        for (var i = 1; i <= LongSteps; i++)
         {
-            clock.Step(1, settings.HowOftenPct);
+            clock.Step(LongDt, settings.HowOftenPct);
             LightsFrameBuilder.Build(clock.TwinklePhase, clock.TimePhase, settings, new RectangleF(0, 0, 3840, 2160), new Size(3840, 2160), ref constants);
+            // (float)phase can round up to exactly 1; the shader fracs the phases.
+            if (!(constants.TwinklePhase is >= 0 and <= 1) || !(constants.TimePhase is >= 0 and <= 1))
+            {
+                Assert.Fail($"out of range at step {i}: twinkle={constants.TwinklePhase} time={constants.TimePhase}");
+            }
         }
 
-        // (float)phase can round up to exactly 1; the shader fracs the phases.
-        Assert.True(constants.TwinklePhase is >= 0 and <= 1);
-        Assert.True(constants.TimePhase is >= 0 and <= 1);
+        var elapsed = LongSteps * LongDt;
+        Assert.Equal(elapsed / LightsClock.PeriodSeconds % 1, constants.TimePhase, 1e-6);
+        Assert.Equal(elapsed * 10 / LightsClock.PeriodSeconds % 1, constants.TwinklePhase, 1e-6);
         Assert.Equal(1f, constants.Intensity);
         Assert.Equal(3840f, constants.Resolution.X);
         Assert.Equal(2160f, constants.ImageDest.W);
