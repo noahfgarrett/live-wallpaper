@@ -200,6 +200,41 @@ public sealed class WandGrabTests
     }
 
     [Fact]
+    public void Stroke_FloodsThroughPixelsAnEarlierSampleGrabbed()
+    {
+        // Columns 0-39 grey 0 and 40-79 grey 15; columns 80-119 grey 30 above and below a white bar at rows 40-59.
+        // With threshold 20 the first sample takes columns 0-79; the second, on the grey 30 above the bar, reaches
+        // the grey 30 below it only through columns 40-79.
+        var image = Image(120, 100, static (x, y) =>
+        {
+            byte grey = x < 40 ? (byte)0 : x < 80 ? (byte)15 : y is >= 40 and < 60 ? (byte)255 : (byte)30;
+            return (grey, grey, grey);
+        });
+        var stroke = new WandStroke(image, 20, Whole(image));
+        var separate = new PixelMask(120, 100);
+        foreach (var (x, y) in new[] { (20, 50), (100, 20) })
+        {
+            var single = new PixelMask(120, 100);
+            WandGrab.Flood(image, x, y, 20, Whole(image), single);
+            separate.UnionWith(single);
+
+            stroke.AddSample(x, y);
+        }
+
+        Assert.True(stroke.Grab[100, 80]);
+        Assert.Equal(separate.Count, stroke.Grab.Count);
+        Assert.True(separate.Bits.SequenceEqual(stroke.Grab.Bits));
+    }
+
+    [Fact]
+    public void Flood_IntoAMaskOfAnotherSize_Throws()
+    {
+        var image = Image(20, 10, static (_, _) => ((byte)9, (byte)9, (byte)9));
+
+        Assert.Throws<ArgumentException>(() => WandGrab.Flood(image, 5, 5, 10, Whole(image), new PixelMask(10, 20)));
+    }
+
+    [Fact]
     public void Stroke_IgnoresSamplesOutsideTheLimitOrImage()
     {
         var image = Image(100, 40, (_, _) => ((byte)9, (byte)9, (byte)9));

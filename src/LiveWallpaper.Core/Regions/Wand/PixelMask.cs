@@ -175,11 +175,12 @@ public sealed class PixelMask
         return false;
     }
 
-    /// <summary>Adds the pixels <paramref name="from"/> (inclusive) to <paramref name="to"/> (exclusive) on row <paramref name="y"/>, none of which may be set yet.</summary>
+    /// <summary>Adds the pixels <paramref name="from"/> (inclusive) to <paramref name="to"/> (exclusive) on row <paramref name="y"/>; some may be set already.</summary>
     internal void SetRun(int y, int from, int to)
     {
-        _bits.AsSpan((y * Width) + from, to - from).Fill(1);
-        _count += to - from;
+        var run = _bits.AsSpan((y * Width) + from, to - from);
+        _count += run.Count((byte)0);
+        run.Fill(1);
     }
 
     /// <summary>The smallest rectangle holding every set pixel, or null when the mask is empty.</summary>

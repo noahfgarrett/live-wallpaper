@@ -62,12 +62,18 @@ public static class WandGrab
     /// Adds to <paramref name="into"/> every 8-connected pixel inside <paramref name="limit"/> whose colour is within
     /// <paramref name="threshold"/> (largest per-channel difference) of the seed colour: the 3 × 3 mean around the
     /// seed, or the seed pixel's own colour when that pixel is not within the threshold of the mean (a speck in a
-    /// texture), so the seed pixel is always grabbed. Pixels already in <paramref name="into"/> are treated as visited.
-    /// Does nothing when the seed is outside the limit.
+    /// texture), so the seed pixel is always grabbed. Pixels already in <paramref name="into"/> are no barrier: the
+    /// flood runs through them as if <paramref name="into"/> were empty, so a brush stroke grabs the union of its
+    /// samples' floods. Does nothing when the seed is outside the limit.
     /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="into"/> is not the image's size.</exception>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Flood(WandImage image, int x, int y, int threshold, PixelRect limit, PixelMask into)
     {
+        if (into.Width != image.Width || into.Height != image.Height)
+        {
+            throw new ArgumentException("The mask must be the image's size.", nameof(into));
+        }
         // A negative threshold matches nothing, not even the seed.
         if (!limit.Contains(x, y) || x < 0 || y < 0 || x >= image.Width || y >= image.Height || threshold < 0)
         {
@@ -88,11 +94,8 @@ public static class WandGrab
         var matcher = new RowMatcher(seed, Math.Min(threshold, byte.MaxValue));
         try
         {
+            // The seed pixel matches its own reference colour, so it is always claimable.
             ReadyRow(y);
-            if (claimable[(y * width) + x] == 0)
-            {
-                return;
-            }
 
             // Scanline fill: claim the whole run of claimable pixels through each seed, then queue one seed per run
             // of claimable pixels on the rows above and below that touches it, corners included (8-connected).
@@ -159,7 +162,6 @@ public static class WandGrab
             isRowReady[row] = true;
             matcher.Match(
                 image.Bgra.AsSpan(((row * width) + left) * 4, (right - left) * 4),
-                into.Bits.Slice((row * width) + left, right - left),
                 claimable.AsSpan((row * width) + left, right - left));
         }
     }
@@ -176,8 +178,8 @@ public static class WandGrab
         return isOwnWithin ? mean : own;
     }
 
-    // Marks which pixels of a row stretch are claimable: not in the grab yet, and within the threshold of the
-    // seed colour on each of B, G and R (alpha is ignored). Sixteen pixels at a time where vectors are fast.
+    // Marks which pixels of a row stretch are claimable: within the threshold of the seed colour on each of B, G
+    // and R (alpha is ignored). Sixteen pixels at a time where vectors are fast.
     private readonly struct RowMatcher
     {
         private const int PixelsPerStep = 16;
@@ -198,7 +200,7 @@ public static class WandGrab
         }
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-        public void Match(ReadOnlySpan<byte> bgra, ReadOnlySpan<byte> grabbed, Span<byte> claimable)
+        public void Match(ReadOnlySpan<byte> bgra, Span<byte> claimable)
         {
             var i = 0;
             if (Vector128.IsHardwareAccelerated)
@@ -208,15 +210,13 @@ public static class WandGrab
                     var bytes = i * 4;
                     var low = Vector128.Narrow(PixelsWithin(bgra.Slice(bytes, 16)), PixelsWithin(bgra.Slice(bytes + 16, 16)));
                     var high = Vector128.Narrow(PixelsWithin(bgra.Slice(bytes + 32, 16)), PixelsWithin(bgra.Slice(bytes + 48, 16)));
-                    var matches = Vector128.Narrow(low, high) & Vector128<byte>.One;
-                    Vector128.AndNot(matches, Vector128.Create(grabbed.Slice(i, PixelsPerStep))).CopyTo(claimable.Slice(i, PixelsPerStep));
+                    (Vector128.Narrow(low, high) & Vector128<byte>.One).CopyTo(claimable.Slice(i, PixelsPerStep));
                 }
             }
             for (; i < claimable.Length; i++)
             {
                 var p = i * 4;
-                var isWithin = grabbed[i] == 0
-                    && Math.Abs(bgra[p] - _seed.B) <= _threshold
+                var isWithin = Math.Abs(bgra[p] - _seed.B) <= _threshold
                     && Math.Abs(bgra[p + 1] - _seed.G) <= _threshold
                     && Math.Abs(bgra[p + 2] - _seed.R) <= _threshold;
                 claimable[i] = isWithin ? (byte)1 : (byte)0;
