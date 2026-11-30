@@ -20,6 +20,14 @@ public static class WindField
     /// </summary>
     public const double AmplitudePerArrow = 0.18;
 
+    /// <summary>
+    /// The most peak sway per pixel of region height, per unit of the arrow's vertical part. Along a vertical arrow the
+    /// height weight ramps the sway from 0 at the region's bottom to full at its top (up to 1.5 / region height per px),
+    /// so a long arrow on a short region would fold the photo; at Sway 100 with full gusts and rock (×2 × 1.55) this keeps
+    /// that gradient near 0.4.
+    /// </summary>
+    public const double MaxPeakPerRegionHeight = 0.09;
+
     private const int Channels = 4;
     private const double HeightExponent = 1.5;
 
@@ -64,7 +72,6 @@ public static class WindField
         var arrowLength = Math.Sqrt((aspectX * aspectX) + (flow.Y * flow.Y));
         var dirX = (float)(dx / dirLength);
         var dirY = (float)(dy / dirLength);
-        var peak = (float)(arrowLength * AmplitudePerArrow * bounds.Height);
 
         var points = region.Points;
         var minX = points.Min(p => p.X);
@@ -78,6 +85,9 @@ public static class WindField
         {
             return;
         }
+        var peak = (float)Math.Min(
+            arrowLength * AmplitudePerArrow * bounds.Height,
+            MaxPeakPerRegionHeight * regionSpan / Math.Max(Math.Abs(dy / dirLength), 1e-3));
 
         var left = Math.Max(0, (int)Math.Floor((((minX * bounds.Width) + bounds.X) / Downscale) - 1));
         var right = Math.Min(width - 1, (int)Math.Ceiling((((maxX * bounds.Width) + bounds.X) / Downscale) + 1));

@@ -221,6 +221,23 @@ public sealed class WindGustClockTests
         Assert.True(CircularDistance(before.RockPhase, constants.RockPhase) < 2 * Dt * 2160 / 3600.0);
     }
 
+    [Theory]
+    [InlineData(1080, 23.328)]
+    [InlineData(2000, 43.2)]
+    public void FrameBuilder_RockRefPx_IsTheDefaultArrowsPeak(double displayedImageHeight, float expected)
+    {
+        var constants = new WindFrameConstants();
+        var bounds = new RectangleF(0, 0, 1920, 1080);
+
+        // 0.12 (the default arrow) × 0.18 × the displayed image height, whatever the sliders say.
+        WindFrameBuilder.Build(new WindGustClock(1), new WindSettings(true, 0, 0, 0), bounds, displayedImageHeight, new Size(1920, 1080), new Size(480, 270), ref constants);
+        var calm = constants.RockRefPx;
+        WindFrameBuilder.Build(new WindGustClock(1), new WindSettings(true, 100, 100, 100), bounds, displayedImageHeight, new Size(1920, 1080), new Size(480, 270), ref constants);
+
+        Assert.Equal(expected, calm, 3);
+        Assert.Equal(calm, constants.RockRefPx);
+    }
+
     [Fact]
     public void FrameBuilder_RockPhase_IsTheClocks()
     {
@@ -291,6 +308,7 @@ public sealed class WindGustClockTests
     [InlineData(nameof(WindFrameConstants.RockAmp), 76)]
     [InlineData(nameof(WindFrameConstants.BranchCell), 80)]
     [InlineData(nameof(WindFrameConstants.BranchSpread), 84)]
+    [InlineData(nameof(WindFrameConstants.RockRefPx), 88)]
     public void FrameConstants_FieldOffsets_MatchTheShader(string field, int offset)
     {
         // WindMotion.hlsli's cbuffer WindFrame lists the same byte offsets; HLSL packing never lets a field straddle 16 bytes.

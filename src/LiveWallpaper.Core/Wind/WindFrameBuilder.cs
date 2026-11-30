@@ -48,7 +48,14 @@ public struct WindFrameConstants
 
     /// <summary>How many rock cycles of phase the branch noise spreads across branches.</summary>
     public float BranchSpread;
-    public Vector2 Padding0;
+
+    /// <summary>
+    /// The default arrow's peak sway in target pixels (0.12 × WindField.AmplitudePerArrow × displayed image height). Where a
+    /// region's peak is larger, the shader slows the rock's spatial phase by RockRefPx / peak so a longer arrow swings
+    /// further without its offset folding; at the default arrow and shorter ones the rock is unchanged.
+    /// </summary>
+    public float RockRefPx;
+    public float Padding0;
 }
 
 public static class WindFrameBuilder
@@ -56,11 +63,16 @@ public static class WindFrameBuilder
     /// <summary>How fast a gust front travels, in pixels per second per 1080 px of displayed image height. Tuned in the M6 spike.</summary>
     private const double WaveSpeedAtReference = 300;
 
-    // The rocking sway, tuned in the M6 spike (v2). BranchCell and BranchSpread keep the offset's gradient below about
-    // 0.4 px per px at Sway 50, so neighbouring pixels never fold over each other; do not raise them.
+    // The rocking sway, tuned in the M6 spike (v2). Its spatial phase (the travel delay and the branch spread) sets the
+    // offset's sideways gradient. At the default arrow that stays far from folding at every slider setting; longer arrows
+    // slow the spatial phase by RockRefPx / peak in the shader, and WindField.Build caps steep arrows on short regions.
+    // Raising BranchCell's frequency or BranchSpread brings folding back; check with a fold model first.
     private const double RockAmp = 0.55;
     private const double BranchCellAtReference = 120;
     private const double BranchSpread = 0.35;
+
+    /// <summary>The default arrow's length in image heights (EffectRules.DefaultFlow, straight down).</summary>
+    private const double DefaultArrowLength = 0.12;
 
     /// <param name="clock">The gust clock, already stepped for this frame.</param>
     /// <param name="settings">The wind settings.</param>
@@ -87,6 +99,7 @@ public static class WindFrameBuilder
         result.RockAmp = (float)RockAmp;
         result.BranchCell = (float)BranchCellAtReference;
         result.BranchSpread = (float)BranchSpread;
+        result.RockRefPx = (float)(DefaultArrowLength * WindField.AmplitudePerArrow * displayedImageHeightPx);
         result.FieldUvPerPx = new Vector2(
             (float)(1.0 / (WindField.Downscale * (double)Math.Max(1, fieldSize.Width))),
             (float)(1.0 / (WindField.Downscale * (double)Math.Max(1, fieldSize.Height))));

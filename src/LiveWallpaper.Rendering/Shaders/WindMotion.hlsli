@@ -24,7 +24,8 @@ cbuffer WindFrame : register(b1)
     float windRockAmp;       // 76: rocking amplitude as a share of the peak
     float windBranchCell;    // 80: branch noise cell, pixels at 1080 p
     float windBranchSpread;  // 84: rock cycles of phase spread across branches
-    float2 windPadding0;     // 88
+    float windRockRefPx;     // 88: the default arrow's peak, in target pixels
+    float windPadding0;      // 92
 };
 
 Texture2D windMask : register(t1);
@@ -67,9 +68,13 @@ float2 WindOffset(float2 px)
     float swing = dot(WindGustWeights, sin(6.2831853 * phases)) / dot(WindGustWeights, float3(1.0, 1.0, 1.0));
     float gust = 0.5 + 0.5 * windGusts * swing;
     // Rock: the tree swings back and forth, the swing travelling with the gust front and put out of step from branch
-    // to branch by low-frequency noise; gusts rock it harder.
+    // to branch by low-frequency noise; gusts rock it harder. Where the peak is longer than the default arrow's, the
+    // spatial phase slows by the same factor so the offset's gradient (amplitude times phase gradient) never grows past
+    // the default's, and the photo never folds; at the default and shorter arrows rockSlope is 1 and the rock is
+    // unchanged. It depends on the field alone, never a slider, so moving Sway never jumps the rock's phase.
     float branch = Noise(px / (windScale * windBranchCell));
-    float rock = sin(6.2831853 * frac(windRockPhase - windRockHz * delay + windBranchSpread * branch));
+    float rockSlope = min(1.0, windRockRefPx / field.z);
+    float rock = sin(6.2831853 * frac(windRockPhase - rockSlope * windRockHz * delay + rockSlope * windBranchSpread * branch));
     float sway = field.z * heightWeight * 2.0 * windSway * (0.35 + 0.65 * gust + windRockAmp * (0.4 + 0.6 * gust) * rock);
 
     // Flutter: two phases of scrolling noise, cross-faded so neither phase's wrap shows.
