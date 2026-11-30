@@ -198,10 +198,11 @@ The bead is placed so it stays inside its cell.
 **Twinkle** (Core `LightsClock` in double; shader per bulb `id = seed`):
 - `rate = 9 / lerp(9, 0.9, howOften)`, `howOften = HowOftenPct / 100`. The CPU integrates `twinklePhase = frac(twinklePhase + dt × rate / P)`. The shader gets the same rate from `LightsFrameConstants.Rate`, to turn twinkle-clock seconds into real seconds.
 - Cycles: `N = max(1, round(P / (9 × lerp(0.6, 1.4, Rnd(id, 0)))))`, `Tq = P / N` (twinkle-clock seconds).
-- `c = twinklePhase × N`, `k = floor(c)`, `u = c − k`, `kp = (k + N − 1) mod N`.
+- `c = twinklePhase × N`, `k = floor(c)`, `u = c − k`, `kp = (k + N − 1) mod N`, `kpp = (kp + N − 1) mod N`.
 - A twinkle starts at `start(k) = Rnd(Hash(id ^ (k × 0x27d4eb2d + 0x165667b1)), 1)` of its cycle.
-- Real seconds since it started: `eCur = (u − start(k)) × Tq / rate`; the previous cycle's tail: `ePrev = (u + 1 − start(kp)) × Tq / rate`.
-- Envelope: `Env(e) = 0` for e < 0; `a²(3 − 2a)` with `a = e / 0.12` for e < 0.12 s (the rise); `exp(−(e − 0.12) / 0.35)` after (the decay). `level = max(Env(eCur), Env(ePrev))`.
+- Real seconds since it started: `eCur = (u − start(k)) × Tq / rate`; the tails of the two cycles before: `ePrev = (u + 1 − start(kp)) × Tq / rate` and `ePrev2 = (u + 2 − start(kpp)) × Tq / rate`.
+- Envelope: `Env(e) = 0` for e < 0; `a²(3 − 2a)` with `a = e / 0.12` for e < 0.12 s (the rise); `exp(−(e − 0.12) / 0.35)` after (the decay). `level = max(Env(eCur), Env(ePrev), Env(ePrev2))`.
+  - Why two tails: at How often 100 (`rate = 10`) the shortest cycle (`9 × 0.6` twinkle-clock seconds) is 0.54 real seconds. A twinkle two cycles back is then at least 0.54 s old when a cycle starts, so with one tail its envelope (up to `exp(−0.42 / 0.35) ≈ 0.30`) would drop to 0 there: a pop. Three cycles back it is at least 1.08 s old, at most `exp(−0.96 / 0.35) ≈ 0.064`, which is what is left to drop at that extreme. At the default rate the cycles are several seconds long and nothing is dropped.
 - **Shimmer:** `Ns = max(1, round(P × lerp(0.5, 1.5, Rnd(id, 2))))`, `sh = sin(2π × (frac(timePhase × Ns) + Rnd(id, 3)))`.
 - Hash, Rnd and Noise are Water's.
 

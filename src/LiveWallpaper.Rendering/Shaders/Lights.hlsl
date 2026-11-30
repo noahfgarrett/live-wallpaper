@@ -129,10 +129,14 @@ VSOut VSMain(uint vertexId : SV_VertexID, uint instance : SV_InstanceID)
         // twinklePhase * n can round up to n in float; that is the start of cycle 0.
         k = 0.0;
     }
+    // The tails of the two cycles before this one: at How often 100 the shortest cycle is 0.54 real seconds, so a
+    // twinkle two cycles back can still be at Env 0.30 when this cycle starts; three back is at most 0.064.
     float kp = k > 0.0 ? k - 1.0 : n - 1.0;
+    float kpp = kp > 0.0 ? kp - 1.0 : n - 1.0;
     float eCur = (u - CycleStart(id, uint(k))) * tq / rate;
     float ePrev = (u + 1.0 - CycleStart(id, uint(kp))) * tq / rate;
-    float level = max(Env(eCur), Env(ePrev));
+    float ePrev2 = (u + 2.0 - CycleStart(id, uint(kpp))) * tq / rate;
+    float level = max(Env(eCur), max(Env(ePrev), Env(ePrev2)));
 
     // Shimmer: whole cycles per period, 0.5 to 1.5 Hz.
     float ns = max(1.0, round(Period * lerp(ShimmerHz.x, ShimmerHz.y, Rnd(id, 2u))));
