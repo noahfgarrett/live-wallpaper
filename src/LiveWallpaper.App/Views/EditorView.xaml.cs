@@ -729,7 +729,8 @@ public partial class EditorView : UserControl
 
     /// <summary>
     /// Decodes the photo the wand reads on a worker thread. Does nothing if this photo is already loaded or loading;
-    /// a result for a photo that is no longer the editor's is dropped.
+    /// a result for a photo that is no longer the editor's is dropped. Any failure, running out of memory included,
+    /// leaves the wand unavailable with "The magic wand couldn't read this photo." and is logged.
     /// </summary>
     private async Task LoadWandImageAsync(string path)
     {
@@ -746,28 +747,32 @@ public partial class EditorView : UserControl
         _wandPhoto = WandPhoto.Decoding;
         _wand.SetImage(null);
         SyncWandControls();
-        WandImage? image = null;
         try
         {
-            image = await Task.Run(() => DecodeWandImage(path, token), token);
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            if (!token.IsCancellationRequested)
+            var image = await Task.Run(() => DecodeWandImage(path, token), token);
+            if (token.IsCancellationRequested || path != _wandImagePath)
             {
-                Log.Error("editor", "event=wand-decode-failed", ex);
+                return;
             }
+            _wandPhoto = WandPhoto.Ready;
+            _wand.SetImage(image);
         }
-        if (token.IsCancellationRequested || path != _wandImagePath)
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
             return;
         }
-        _wandPhoto = image is null ? WandPhoto.Failed : WandPhoto.Ready;
-        _wand.SetImage(image);
+        catch (Exception ex)
+        {
+            // Nothing awaits this task, so whatever went wrong, running out of memory for a huge photo included,
+            // ends here rather than leaving the toggle on "Getting the photo ready…".
+            if (token.IsCancellationRequested || path != _wandImagePath)
+            {
+                return;
+            }
+            Log.Error("editor", "event=wand-decode-failed", ex);
+            _wandPhoto = WandPhoto.Failed;
+            _wand.SetImage(null);
+        }
         SyncWandControls();
     }
 
@@ -1002,7 +1007,7 @@ public partial class EditorView : UserControl
                 e.Handled = true;
             }
         }
-        else if (e.Key == Key.Escape && modifiers == ModifierKeys.None)
+        else if (e.Key == Key.Escape && modifiers == ModifierKeys.None && !IsDropDownOpen())
         {
             e.Handled = _wand.Escape(ActiveEditor);
         }
@@ -1036,6 +1041,14 @@ public partial class EditorView : UserControl
             e.Handled = true;
         }
     }
+
+    /// <summary>Whether the focus is in an open dropdown (such as Scaling's), which Esc closes first.</summary>
+    private static bool IsDropDownOpen() => Keyboard.FocusedElement switch
+    {
+        ComboBox box => box.IsDropDownOpen,
+        ComboBoxItem item => ItemsControl.ItemsControlFromItemContainer(item) is ComboBox { IsDropDownOpen: true },
+        _ => false,
+    };
 
     /// <summary>An Alt key on its own while the wand is on, where Alt means remove.</summary>
     private bool IsWandAlt(KeyEventArgs e) => _wand.IsOn && e.Key == Key.System && e.SystemKey is Key.LeftAlt or Key.RightAlt;
