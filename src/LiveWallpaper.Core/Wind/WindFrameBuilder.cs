@@ -1,0 +1,68 @@
+using System.Drawing;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using LiveWallpaper.Core.Models;
+using LiveWallpaper.Core.Snow;
+
+namespace LiveWallpaper.Core.Wind;
+
+[StructLayout(LayoutKind.Sequential)]
+public struct WindFrameConstants
+{
+    /// <summary>x, y, width, height of the displayed image in target pixels.</summary>
+    public Vector4 ImageDest;
+    public Vector2 Resolution;
+
+    /// <summary>The phases, in cycles in [0, 1), of the three gust sines; see <see cref="WindGustClock.CyclesPerPeriod"/> for their frequencies.</summary>
+    public float Phase0;
+    public float Phase1;
+
+    public float Phase2;
+
+    /// <summary>One flutter cycle per <see cref="WindGustClock.FlutterSeconds"/>, in [0, 1).</summary>
+    public float FlutterPhase;
+
+    /// <summary>The gust swing in [0, 1]: 0 holds a steady breeze.</summary>
+    public float Gusts;
+    public float Sway;
+    public float Flutter;
+    public float Scale;
+
+    /// <summary>How fast a gust front travels across the scene along the arrow, in target pixels per second.</summary>
+    public float WaveSpeed;
+    public float Padding0;
+
+    /// <summary>Multiplies a target pixel position to give wind-field texture coordinates; the field's cells are WindField.Downscale pixels wide.</summary>
+    public Vector2 FieldUvPerPx;
+    public Vector2 Padding1;
+}
+
+public static class WindFrameBuilder
+{
+    /// <summary>Gust fronts cross the displayed image height in this many seconds. A starting value, tuned by eye.</summary>
+    private const double WaveSecondsPerImageHeight = 2.5;
+
+    /// <param name="clock">The gust clock, already stepped for this frame.</param>
+    /// <param name="settings">The wind settings.</param>
+    /// <param name="imageBounds">Where the whole displayed image lands, in target pixels.</param>
+    /// <param name="target">The render target size, in pixels.</param>
+    /// <param name="fieldSize">The wind field size, in cells.</param>
+    /// <param name="result">Receives the constants.</param>
+    public static void Build(WindGustClock clock, WindSettings settings, RectangleF imageBounds, Size target, Size fieldSize, ref WindFrameConstants result)
+    {
+        result.ImageDest = new Vector4(imageBounds.X, imageBounds.Y, imageBounds.Width, imageBounds.Height);
+        result.Resolution = new Vector2(target.Width, target.Height);
+        result.Phase0 = (float)clock.Phase0;
+        result.Phase1 = (float)clock.Phase1;
+        result.Phase2 = (float)clock.Phase2;
+        result.FlutterPhase = (float)clock.FlutterPhase;
+        result.Gusts = (float)(SnowModel.ClampPct(settings.GustsPct) / 100);
+        result.Sway = (float)(SnowModel.ClampPct(settings.SwayPct) / 100);
+        result.Flutter = (float)(SnowModel.ClampPct(settings.FlutterPct) / 100);
+        result.Scale = (float)(target.Height / (double)SnowModel.ReferenceHeightPx);
+        result.WaveSpeed = (float)(imageBounds.Height / WaveSecondsPerImageHeight);
+        result.FieldUvPerPx = new Vector2(
+            (float)(1.0 / (WindField.Downscale * (double)Math.Max(1, fieldSize.Width))),
+            (float)(1.0 / (WindField.Downscale * (double)Math.Max(1, fieldSize.Height))));
+    }
+}

@@ -1,5 +1,4 @@
 using LiveWallpaper.Core.Models;
-using LiveWallpaper.Core.Water;
 
 namespace LiveWallpaper.Core.Regions;
 
@@ -180,7 +179,7 @@ public sealed class RegionEditor
                 _working = MapRegion(arrow.Region, r =>
                 {
                     var centroid = Centroid(r);
-                    return r with { Flow = WaterModel.ClampArrow(new RegionPoint(head.X - centroid.X, head.Y - centroid.Y), _imageAspect) };
+                    return r with { Flow = ArrowModel.ClampArrow(new RegionPoint(head.X - centroid.X, head.Y - centroid.Y), _imageAspect) };
                 });
                 _dragChanged = true;
                 Raise();
