@@ -160,7 +160,7 @@ public sealed class WindGustClockTests
         for (var i = 0; i < 30 * 24 * 3600; i++)
         {
             clock.Step(1, settings.GustsPct);
-            WindFrameBuilder.Build(clock, settings, new RectangleF(0, 0, 3840, 2160), new Size(3840, 2160), new Size(960, 540), ref constants);
+            WindFrameBuilder.Build(clock, settings, new RectangleF(0, 0, 3840, 2160), 2160, new Size(3840, 2160), new Size(960, 540), ref constants);
         }
 
         // (float)phase can round up to exactly 1; the shader fracs the phases.
@@ -183,11 +183,11 @@ public sealed class WindGustClockTests
         var bounds = new RectangleF(0, 0, 1920, 1080);
         var size = new Size(1920, 1080);
         clock.Step(1000, 10);
-        WindFrameBuilder.Build(clock, new WindSettings(true, 50, 10, 50), bounds, size, new Size(480, 270), ref constants);
+        WindFrameBuilder.Build(clock, new WindSettings(true, 50, 10, 50), bounds, bounds.Height, size, new Size(480, 270), ref constants);
         var before = constants.Phase0;
 
         clock.Step(Dt, 90);
-        WindFrameBuilder.Build(clock, new WindSettings(true, 50, 90, 50), bounds, size, new Size(480, 270), ref constants);
+        WindFrameBuilder.Build(clock, new WindSettings(true, 50, 90, 50), bounds, bounds.Height, size, new Size(480, 270), ref constants);
 
         Assert.True(CircularDistance(before, constants.Phase0) < 2 * Dt * 828 / 3600.0);
     }
@@ -200,9 +200,19 @@ public sealed class WindGustClockTests
     {
         var constants = new WindFrameConstants();
 
-        WindFrameBuilder.Build(new WindGustClock(1), new WindSettings(), new RectangleF(0, -100, 1920, imageHeight), new Size(1920, 1080), new Size(480, 270), ref constants);
+        WindFrameBuilder.Build(new WindGustClock(1), new WindSettings(), new RectangleF(0, 0, 1920, 1080), imageHeight, new Size(1920, 1080), new Size(480, 270), ref constants);
 
         Assert.Equal(expectedPxPerSec, constants.WaveSpeed, 3);
+    }
+
+    [Fact]
+    public void FrameBuilder_ImageDest_IsTheDecodedCropsDestination()
+    {
+        var constants = new WindFrameConstants();
+
+        WindFrameBuilder.Build(new WindGustClock(1), new WindSettings(), new RectangleF(10, 20, 1900, 1040), 2000, new Size(1920, 1080), new Size(480, 270), ref constants);
+
+        Assert.Equal(new System.Numerics.Vector4(10, 20, 1900, 1040), constants.ImageDest);
     }
 
     [Fact]

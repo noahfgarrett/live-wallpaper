@@ -9,7 +9,7 @@ namespace LiveWallpaper.Core.Wind;
 [StructLayout(LayoutKind.Sequential)]
 public struct WindFrameConstants
 {
-    /// <summary>x, y, width, height of the displayed image in target pixels.</summary>
+    /// <summary>x, y, width, height of the decoded image (possibly a crop of the source) in target pixels.</summary>
     public Vector4 ImageDest;
     public Vector2 Resolution;
 
@@ -44,13 +44,14 @@ public static class WindFrameBuilder
 
     /// <param name="clock">The gust clock, already stepped for this frame.</param>
     /// <param name="settings">The wind settings.</param>
-    /// <param name="imageBounds">Where the whole displayed image lands, in target pixels.</param>
+    /// <param name="imageDestination">Where the decoded crop lands, in target pixels; the shader samples the photo through it.</param>
+    /// <param name="displayedImageHeightPx">The height of the whole displayed source image, in target pixels; it sets the wave speed.</param>
     /// <param name="target">The render target size, in pixels.</param>
     /// <param name="fieldSize">The wind field size, in cells.</param>
     /// <param name="result">Receives the constants.</param>
-    public static void Build(WindGustClock clock, WindSettings settings, RectangleF imageBounds, Size target, Size fieldSize, ref WindFrameConstants result)
+    public static void Build(WindGustClock clock, WindSettings settings, RectangleF imageDestination, double displayedImageHeightPx, Size target, Size fieldSize, ref WindFrameConstants result)
     {
-        result.ImageDest = new Vector4(imageBounds.X, imageBounds.Y, imageBounds.Width, imageBounds.Height);
+        result.ImageDest = new Vector4(imageDestination.X, imageDestination.Y, imageDestination.Width, imageDestination.Height);
         result.Resolution = new Vector2(target.Width, target.Height);
         result.Phase0 = (float)clock.Phase0;
         result.Phase1 = (float)clock.Phase1;
@@ -60,7 +61,7 @@ public static class WindFrameBuilder
         result.Sway = (float)(SnowModel.ClampPct(settings.SwayPct) / 100);
         result.Flutter = (float)(SnowModel.ClampPct(settings.FlutterPct) / 100);
         result.Scale = (float)(target.Height / (double)SnowModel.ReferenceHeightPx);
-        result.WaveSpeed = (float)(WaveSpeedAtReference * imageBounds.Height / SnowModel.ReferenceHeightPx);
+        result.WaveSpeed = (float)(WaveSpeedAtReference * displayedImageHeightPx / SnowModel.ReferenceHeightPx);
         result.FieldUvPerPx = new Vector2(
             (float)(1.0 / (WindField.Downscale * (double)Math.Max(1, fieldSize.Width))),
             (float)(1.0 / (WindField.Downscale * (double)Math.Max(1, fieldSize.Height))));

@@ -1,0 +1,77 @@
+// Shared wind motion (docs/effects-model.md, "Wind"). Wind.hlsl displaces the photo with it, and Lights.hlsl moves each
+// bulb by the same amount, so a bulb on a swaying tree moves exactly as the tree's pixels do.
+// ShaderCompiler inlines this file. Before the #include, the shader must declare SamplerState linearClamp and
+// float Noise(float2) (Water's value noise). Bind the wind constants at b1, the wind region mask at t1 and the
+// wind field at t2 (WindEffect.Published carries all three).
+
+// Field for field the same as LiveWallpaper.Core.Wind.WindFrameConstants (byte offsets on the right).
+cbuffer WindFrame : register(b1)
+{
+    float4 windImageDest;    // 0: where the decoded image is drawn, in target pixels
+    float2 windResolution;   // 16
+    float windPhase0;        // 24: gust sine phases in cycles, frac(N * frac(t / P) + seed)
+    float windPhase1;        // 28
+    float windPhase2;        // 32
+    float windFlutterPhase;  // 36
+    float windGusts;         // 40
+    float windSway;          // 44
+    float windFlutter;       // 48
+    float windScale;         // 52: target height / 1080
+    float windWaveSpeed;     // 56: target pixels per second
+    float windPadding0;      // 60
+    float2 windFieldUvPerPx; // 64
+    float2 windPadding1;     // 72
+};
+
+Texture2D windMask : register(t1);
+Texture2D windField : register(t2);
+
+// Whole gust cycles per 3600 s period, divided by the period; must match WindGustClock.CyclesPerPeriod.
+static const float3 WindGustCyclesPerSecond = float3(396.0, 828.0, 169.0) / 3600.0;
+static const float3 WindGustWeights = float3(1.0, 0.6, 0.4);
+
+// The field at px: the arrow's direction (xy), the peak amplitude in target pixels (z) and the height weight (w).
+float4 WindFieldAt(float2 px)
+{
+    return windField.SampleLevel(linearClamp, px * windFieldUvPerPx, 0);
+}
+
+// How much of the displacement shows at px: none at a region's bottom, and fading in over the inner half of the
+// mask's feather (the mask is 0.5 on the polygon edge), so pixels on and outside the edge never move.
+float WindWeight(float2 px, float4 field)
+{
+    float mask = windMask.SampleLevel(linearClamp, px / windResolution, 0).r;
+    return smoothstep(0.0, 0.05, field.w) * smoothstep(0.5, 1.0, mask);
+}
+
+// How far the content at px is moved, in target pixels, before WindWeight. All the motion math lives here.
+float2 WindOffset(float2 px)
+{
+    float4 field = WindFieldAt(px);
+    float len = length(field.xy);
+    if (field.z <= 0.0 || len < 1e-4)
+    {
+        return float2(0.0, 0.0);
+    }
+    float2 dir = field.xy / len;
+    float2 perp = float2(-dir.y, dir.x);
+    float heightWeight = field.w;
+
+    // Gusts: the three sines, each delayed by the time a gust front takes to reach px along the arrow.
+    float delay = dot(px, dir) / max(windWaveSpeed, 1e-3);
+    float3 phases = frac(float3(windPhase0, windPhase1, windPhase2) - WindGustCyclesPerSecond * delay);
+    float swing = dot(WindGustWeights, sin(6.2831853 * phases)) / dot(WindGustWeights, float3(1.0, 1.0, 1.0));
+    float gust = 0.5 + 0.5 * windGusts * swing;
+    float sway = field.z * heightWeight * 2.0 * windSway * (0.35 + 0.65 * gust);
+
+    // Flutter: two phases of scrolling noise, cross-faded so neither phase's wrap shows.
+    float2 q = px / (6.0 * windScale);
+    float p0 = frac(windFlutterPhase);
+    float p1 = frac(p0 + 0.5);
+    float blend = abs(2.0 * p0 - 1.0);
+    float2 drift = float2(1.0, 0.43) * 5.0;
+    float n = lerp(Noise(q + drift * p0), Noise(q + drift * p1 + float2(17.3, 5.1)), blend);
+    float flutter = windFlutter * 3.0 * windScale * heightWeight * (n - 0.5);
+
+    return dir * sway + perp * flutter;
+}

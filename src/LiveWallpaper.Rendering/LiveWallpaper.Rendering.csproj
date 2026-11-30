@@ -14,6 +14,6 @@
         <ProjectReference Include="..\LiveWallpaper.Core\LiveWallpaper.Core.csproj" />
     </ItemGroup>
     <ItemGroup>
-        <EmbeddedResource Include="Shaders\*.hlsl" LogicalName="LiveWallpaper.Rendering.Shaders.%(Filename)%(Extension)" />
+        <EmbeddedResource Include="Shaders\*.hlsl;Shaders\*.hlsli" LogicalName="LiveWallpaper.Rendering.Shaders.%(Filename)%(Extension)" />
     </ItemGroup>
 </Project>

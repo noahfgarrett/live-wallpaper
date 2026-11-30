@@ -109,6 +109,7 @@ public sealed class WallpaperScene : IDisposable
         EnsureMasks(targetPixels);
         _background.Draw(target, targetPixels, _image, _destination);
         ID3D11ShaderResourceView? frame = null;
+        WindInputs? wind = null;
         foreach (var kind in s_drawSequence)
         {
             foreach (var effect in _effects)
@@ -122,7 +123,12 @@ public sealed class WallpaperScene : IDisposable
                     frame ??= _frameCopy.Capture(target, targetPixels);
                 }
                 var mask = Slot(kind).Mask ?? throw new InvalidOperationException($"No mask was built for {kind}.");
-                effect.Render(target, targetPixels, new EffectInputs(mask.View, _image, _destination, effect.NeedsFrameCopy ? frame : null));
+                effect.Render(target, targetPixels, new EffectInputs(mask.View, _image, _destination, effect.NeedsFrameCopy ? frame : null, wind));
+                if (effect is WindEffect windEffect)
+                {
+                    // Wind draws first, so every later effect (Lights' bulbs) moves with the same field this frame.
+                    wind = windEffect.Published;
+                }
             }
         }
         _gpu.Context.PSUnsetShaderResources(0, EffectInputSlots);

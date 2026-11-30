@@ -37,6 +37,36 @@ public sealed class ShaderCompilerTests
     [Theory]
     [InlineData("VSMain", "vs_5_0")]
     [InlineData("PSMain", "ps_5_0")]
+    public void Wind_Compiles(string entryPoint, string profile)
+    {
+        WindowsOnly.Require();
+
+        Assert.False(ShaderCompiler.Compile(WindEffect.ShaderResource, entryPoint, profile).IsEmpty);
+    }
+
+    [Fact]
+    public void ResolveIncludes_InlinesTheEmbeddedInclude()
+    {
+        WindowsOnly.Require();
+
+        var source = ShaderCompiler.ResolveIncludes("float a;\n#include \"WindMotion.hlsli\"\nfloat b;\n", "Test.hlsl");
+
+        Assert.Contains("float2 WindOffset(float2 px)", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("#include", source, StringComparison.Ordinal);
+        Assert.Contains("#line 3 \"Test.hlsl\"\nfloat b;", source, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ResolveIncludes_MissingInclude_Throws()
+    {
+        WindowsOnly.Require();
+
+        Assert.Throws<InvalidOperationException>(() => ShaderCompiler.ResolveIncludes("#include \"Nope.hlsli\"\n", "Test.hlsl"));
+    }
+
+    [Theory]
+    [InlineData("VSMain", "vs_5_0")]
+    [InlineData("PSMain", "ps_5_0")]
     public void Glass_Compiles(string entryPoint, string profile)
     {
         WindowsOnly.Require();
