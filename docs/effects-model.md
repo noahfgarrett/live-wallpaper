@@ -1,6 +1,8 @@
-# Rain, glass and water model
+# Rain, glass, water, wind, lights and sparkle model
 
-The source for the Milestone 5 shaders, in the style of `docs/snow-model.md`. The builder tuned these values in a throwaway WebGL2 page on public photos (a twin waterfall, forest light), then ported them to HLSL with the same math. All sizes are at a 1080 px reference height and are multiplied by `scale = targetHeight / 1080`. P = 3600 s throughout.
+The source for the Milestone 5 and 6 shaders, in the style of `docs/snow-model.md`. The builder tuned these values in throwaway WebGL2 pages: Milestone 5 on public photos (a twin waterfall, forest light), Milestone 6 on the user's Christmas cabin photo. The shaders are ported to HLSL with the same math. All sizes are at a 1080 px reference height and are multiplied by `scale = targetHeight / 1080`. P = 3600 s throughout.
+
+Values marked **†** were tuned by the builder in the Milestone 6 spike and may still change after the user tries the page.
 
 ## Defaults
 
@@ -9,6 +11,9 @@ The source for the Milestone 5 shaders, in the style of `docs/snow-model.md`. Th
 | Rain | on, density, speed, wind, length, brightness | off, 50, 50, 20, 50, 50 |
 | Glass | on, drops, drop size, sliding, fog | off, 50, 50, 40, 30 |
 | Water | on, stretch, foam, mist | off, 50, 30, 40 |
+| Wind | on, sway, gusts, flutter | off, 50, 50, 40 |
+| Lights | on, how often, intensity, sensitivity | off, 40, 60, 50 |
+| Sparkle | on, amount, brightness | off, 40, 60 |
 
 ## Rain
 
@@ -120,3 +125,93 @@ The bead is placed so it stays inside its cell.
 - `dir` comes from the flow texture, which is dilated outside the regions to the nearest region's flow, up to 0.14 × the displayed image height.
 - The flow texture has one cell per 4 × 4 target pixels (`ceil(target / 4)` cells), so it is sampled at `px / (4 × flowSize)`, which maps exactly for any target size.
 - Where the flow is ≈ 0 (beyond the dilation), the pixel is discarded when `m < 0.002`; otherwise it is the mask's soft tail and draws as still water: `(photo × m, m)`.
+
+## Wind
+
+**Field** (Core `WindField.Build`, one cell per 4 × 4 target pixels, sampled at cell centres):
+- Channels: the arrow's unit direction on screen (`dir`), the peak amplitude in target pixels, and the height weight `hw = h^1.5`, where `h = clamp((regionBottom − y) / (regionBottom − regionTop), 0, 1)` in the region's on-screen bounding box.
+- `peak = |(flow.x × imageAspect, flow.y)| × 0.12† × displayed image height`. The default arrow (0.12) gives a 15.6 px peak on a 1080 px image. The design started at 0.08, but only the gust part of the sway (`0.65 × Δg`) is visible as motion, so 0.08 gave about 3 px of tip swing; 0.12 gives about 5 px, with a top speed of about 2 px/s.
+- Cells outside every region are zero; where regions overlap, the last region wins.
+
+**Gusts** (Core `WindGustClock`, kept in double as a fraction of P):
+- Three sines with weights (1, 0.6, 0.4) and seeded phases φᵢ. Their frequencies are 0.11, 0.23 and 0.047 Hz† (periods of about 9, 4 and 21 s), quantized to `Nᵢ = round(fᵢ × 3600)` = **396, 828 and 169** cycles per P. WindModel's rain-wind sines (0.071, 0.113, 0.029 Hz) read as no motion on a tree.
+- The CPU passes `phaseᵢ = frac(Nᵢ × frac(t / P) + φᵢ)`. The shader hard-codes `Nᵢ / P`, which must match `WindGustClock.CyclesPerPeriod`.
+- `g(delay) = 0.5 + 0.5 × gusts × Σ aᵢ sin(2π · frac(phaseᵢ − Nᵢ/P × delay)) / Σ aᵢ`, with `gusts = GustsPct / 100`. Gusts 0 holds g at 0.5.
+- **Travel:** `delay = (px · dir) / waveSpeed`, with `waveSpeed = 300† px/s × displayed image height / 1080` (Core `WindFrameConstants.WaveSpeed`). A gust front crosses the scene along the arrow instead of moving every tree in lockstep.
+
+**Flutter phase:** one cycle per 2 s, quantized to 1800 cycles per P: `flutterPhase = frac(1800 × frac(t / P))` (Core `WindGustClock.FlutterPhase`).
+
+**Shader**, for each pixel `px` with field `(dir, peak, hw)`:
+- `swayMul = 2 × sway`, with `sway = SwayPct / 100` (×1 at the default 50, ×2 at 100).
+- `swayPx = peak × hw × swayMul × (0.35 + 0.65 × g(delay))`.
+- **Flutter**†: `q = px / (6 × scale)`, `p0 = flutterPhase`, `p1 = frac(p0 + 0.5)`, `w = |2·p0 − 1|`, `drift = (1, 0.43) × 5` (5 noise cells per 2 s cycle, a calm rustle), `n = lerp(Noise(q + drift·p0), Noise(q + drift·p1 + (17.3, 5.1)), w)`, and `flutterPx = flutter × 3 px × scale × hw × (n − 0.5)` with `flutter = FlutterPct / 100`. That is ±0.6 px at the default Flutter 40 and ±1.5 px at 100; the design's 1.2 px couldn't be seen. Noise is Water's value noise.
+- `offset = dir × swayPx + perp × flutterPx`, with `perp = (−dir.y, dir.x)`.
+- **Weight:** `w = smoothstep(0, 0.05, hw) × smoothstep(0.5, 1, mask(px))`. The mask is 0.5 on the polygon edge, so the remap pins the content there and fades the displacement in over the inner half of the feather.
+- **Output:** `lerp(photo(px), photo(px − offset), w)`. Discard outside the displayed image, where the field's peak is 0, or where `w ≤ 0`.
+- **The mask channel:** read the mask from the channel that actually carries the feathered coverage. In the app that's `.r` of the single-channel `RegionMask` texture, as Water reads it; its feather is the region set's Soft edge (σ = featherPx / 2). The spike's mask was a blurred canvas fill whose colour is white everywhere it drew, so its coverage was only in `.a`. Reading `.r` there gave 1 everywhere: no feather and a hard seam at the region's edge.
+- `scale` is `WindFrameConstants.Scale` (target height / 1080). The spike used the displayed image height / 1080, which is the same for an image that isn't cropped vertically.
+
+**Swaying bulbs:** Lights evaluates the same `offset × w` at each bulb's centre (same field, mask and gust phases), via the shared `WindMotion.hlsli`.
+
+## Lights
+
+**Detection** (Core `LightFinder.Find`), on the whole photo decoded at a long side of at most 4096 px. Sizes scale with `k = imageHeight / 1080`.
+1. Luminance `L` (Rec. 709) and background `B`: a box mean of radius `round(8 × k)` px, from a summed-area table.
+2. **Candidates:** pixels inside the lights regions with `L ≥ Lmin`, `L − B ≥ ΔL`, and no brighter pixel in their 5 × 5 neighbourhood (equal pixels don't disqualify, so every pixel of a flat, saturated top is a candidate).
+3. Candidates are taken brightest first (ties by y, then x). A candidate is skipped if an earlier measurement claimed its pixel, or if an accepted bulb lies within `max(2, 2.5 × k)` px.
+4. **Isolation ring test**†: see below. A rejected candidate claims nothing.
+5. **Measuring:** the bulb is the set of pixels above `B + 0.5 × (L − B)` that connect to the peak (8-connected) without rising more than 0.02 on the way down. Every pixel of the set is claimed. If `sqrt(count / π) > Rmax`, it is not a bulb at this sensitivity (a lit window, not a lantern) and is excluded, not clamped. Otherwise the centre is the set's centroid, and the radius is `max(1, sqrt(count / π))` px.
+6. **Colour**†: the mean of the 7 × 7 window around the centre pixel, normalized so the brightest channel is 1 (white if it's all zero). The design's 3 × 3 window read white, because bulb cores are clipped; 7 × 7 takes in the warm glow.
+7. Seed: from the position rounded to 1/2048 of the image. Cap: 4000 bulbs, brightest first.
+
+**Sensitivity** `s = SensitivityPct / 100`:
+- `Lmin = lerp(0.97, 0.80, s)`†. The design's 0.92 → 0.55 counted hundreds of snow specks and snow edges as bulbs.
+- `ΔL = lerp(0.30, 0.10, s)`.
+- `Rmax = lerp(4, 14, s) × k` px.
+
+**Isolation ring test**† (a spike addition, in a variant the spike didn't have):
+- The ring has radius `R = max(4, Rmax + 1)` px, just outside the largest allowed bulb, and `N = max(24, ceil(2πR))` samples (about one per pixel of circumference) at `round(peak + R × (cos, sin)(2π i / N))`.
+- A sample is bright when `L > B + 0.5 × (Lpeak − B)`, with B the peak's background. Samples outside the image are dark.
+- **Keep the candidate when the bright samples form at most 2 runs (arcs, counted around the circle), covering at most 25 % of the ring.**
+  - A bulb on a string: the string crosses the ring as about two narrow arcs.
+  - Speckled snow: many short arcs. The edge of a bright area: one long arc.
+- **Why not the spike's rule.** The spike used 24 samples and rejected a candidate when more than 10 % (2.4 samples) were bright. In Core tests that rule:
+  - lost every bulb of a 6-bulb string at 4 px spacing at Sensitivity 0 (its ring, radius 5, crosses the neighbours' glow as 2 arcs covering about a fifth of the ring);
+  - left 79, 187 and 222 "lights" (Sensitivity 0, 50, 100) in a 200 × 200 synthetic snow patch (a quarter of the pixels are specks with L 0.75–1.0, on a 0.5 background).
+  The runs variant keeps the string and leaves 31, 3 and 1. Before the ring and the new Lmin, the patch gave 1447, 1680 and 1683.
+- **On the user's photo** (the spike's two default regions, Sensitivity 50): 814 before the ring and the new Lmin, 158 with the spike's rule, 150 with the runs variant. On the left pine the variant keeps 17 that the spike's rule drops (most of them on the light string) and drops 3. On the cabin it keeps 23 the spike's rule drops and drops 44: it loses some bulbs of the dense icicle eaves (a curtain of bulbs crosses the ring as many arcs) and lets in a few bright spots on lit window frames. Lowering the 25 % cap to 20 % or 15 % changes little (141 and 129). Detection takes about 3 ms there.
+
+**Twinkle** (Core `LightsClock` in double; shader per bulb `id = seed`):
+- `rate = 9 / lerp(9, 0.9, howOften)`, `howOften = HowOftenPct / 100`. The CPU integrates `twinklePhase = frac(twinklePhase + dt × rate / P)`. The rate is also needed in the shader, to turn twinkle-clock seconds into real seconds; `LightsFrameConstants` doesn't carry it yet.
+- Cycles: `N = max(1, round(P / (9 × lerp(0.6, 1.4, Rnd(id, 0)))))`, `Tq = P / N` (twinkle-clock seconds).
+- `c = twinklePhase × N`, `k = floor(c)`, `u = c − k`, `kp = (k + N − 1) mod N`.
+- A twinkle starts at `start(k) = Rnd(Hash(id ^ (k × 0x27d4eb2d + 0x165667b1)), 1)` of its cycle.
+- Real seconds since it started: `eCur = (u − start(k)) × Tq / rate`; the previous cycle's tail: `ePrev = (u + 1 − start(kp)) × Tq / rate`.
+- Envelope: `Env(e) = 0` for e < 0; `a²(3 − 2a)` with `a = e / 0.12` for e < 0.12 s (the rise); `exp(−(e − 0.12) / 0.35)` after (the decay). `level = max(Env(eCur), Env(ePrev))`.
+- **Shimmer:** `Ns = max(1, round(P × lerp(0.5, 1.5, Rnd(id, 2))))`, `sh = sin(2π × (frac(timePhase × Ns) + Rnd(id, 3)))`.
+- Hash, Rnd and Noise are Water's.
+
+**Sprite** (`DrawInstanced(4, bulbCount)`, additive `ONE, ONE`, so never darker than the photo):
+- Centre: `ImageDest.xy + (x, y) × ImageDest.zw`, plus the wind `offset × w` at that point when Wind is on.
+- `r = max(radius × ImageDest.w, 0.75)` px.
+- Core radius `Rc = r × (1 + 0.6† × level)`: the bulb swells by up to 60 % at the peak (coreGrow, a spike addition). Its core is usually clipped already, so the core boost alone changes nothing visible.
+- Halo radius `Rh = r × (2 + 5 × intensity)`, with `intensity = IntensityPct / 100`.
+- `coreAmp = 0.9 × intensity × level + 0.08 × intensity × (1 + sh)`.
+- `haloAmp = 0.35† × intensity × (0.15† + 0.85 × level) × (1 + 0.08 × sh)`. The 0.15 (haloIdle, a spike addition) is a faint constant halo between twinkles, which carries the shimmer.
+- Quad half-size: `max(1.6 × Rh, 3 × Rc) + 1` px.
+- Pixel: `colour × (coreAmp × exp(−d² / Rc²) + haloAmp × exp(−2d² / Rh²))`, where d is the distance from the centre. Glows are clipped to the displayed image.
+
+## Sparkle
+
+`Sparkle.hlsl` is a full-screen triangle, additive. Each pixel checks its own cell and its 8 neighbours.
+- **Cells:** a grid of `12 × scale` px. For cell c: `id = Cell(c)`, `N = max(1, round(P / lerp(2, 6, Rnd(id, 0))))`, `Tq = P / N`, `cyc = timePhase × N`, `k = floor(cyc)`, `u = cyc − k`, and a per-cycle hash `h = Hash(id ^ (k × 0x9e3779b9 + 0x632be5ab))`.
+- **Firing:** a glint fires in that cycle only if `Rnd(h, 1) < amount × 0.35†` (`amount = AmountPct / 100`).
+- **Timing:** `len = lerp(0.18, 0.40, Rnd(h, 2))` s and `tt = u × Tq − Rnd(h, 3) × max(0, Tq − len)`. It shows for `0 < tt < len`, shaped `a = sin(π · tt / len)²`.
+- **Place:** `centre = (c + (Rnd(h, 4), Rnd(h, 5))) × cellPx`.
+- **Gate**†: `smoothstep(0.45, 0.75, L)`, where L is the photo's Rec. 709 luminance at the centre, times the region mask there (1 everywhere when there are no regions, `NoRegions`). The design's 0.55–0.8 missed the blue dusk snow (L ≈ 0.6–0.7).
+- **Shape:**
+  - `d = px − centre`, rotated 45° when `Rnd(h, 6) < 0.5`: `d = (d.x + d.y, d.y − d.x) × 0.70710678`.
+  - Core: `exp(−|d|² / rc²)`, with `rc = lerp(0.8, 2.0, Rnd(h, 7)) × scale`.
+  - Star: arm length `arm = lerp(4, 9, Rnd(h, 8)) × scale`, half-width `sw = 0.6 × scale`, `ax = max(0, 1 − |d.x| / arm)`, `ay = max(0, 1 − |d.y| / arm)`, and `star = exp(−d.y² / sw²) × ax² + exp(−d.x² / sw²) × ay²`.
+- **Colour:** `lerp((0.92, 0.96, 1.0), photo(centre), 0.3)`.
+- **Sum:** `Σ colour × (core + 1.0† × star) × a × gate` over the 9 cells, times `Intensity = brightness/100 × 1.2†` (Core `SparkleFrameConstants.Intensity`). The star arms are as strong as the core (starGain 1.0). Discard when the brightest channel is below 0.002.

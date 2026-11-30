@@ -286,6 +286,8 @@ As in M5, a **throwaway WebGL2 page** runs the three shaders on the user's own C
 - Core work goes ahead meanwhile: data model, IPC, wind field, detection structure and editor plumbing.
 - Starting values in this doc are marked "tuned in §6". The final numbers go to `docs/effects-model.md`, and the spike stays outside the repo (in the session notes folder).
 
+**Adopted from the spike (2026-11-30).** The tuned constants replace this doc's starting values: wind amplitude 0.12, gust sines at 0.11, 0.23 and 0.047 Hz, flutter 3 px, gust fronts at 300 px/s at 1080 p; `Lmin = lerp(0.97, 0.80, s)` and a 7 × 7 colour window; the sparkle gate 0.45–0.75. The spike's additions were adopted too: `coreGrow` 0.6, `haloIdle` 0.15 and an **isolation ring test** in `LightFinder` (§5.5's steps plus one: reject a peak whose surroundings are bright like snow). Core counts bright arcs on the ring (keep at most 2 arcs covering at most 25 %) instead of the spike's plain 10 % fraction, which dropped strings of closely spaced bulbs. `docs/effects-model.md` has the final formulas and numbers; the steps in §5.5 stay as the starting design.
+
 ## 7. Left to the builder
 
 - Texture formats and whether the wind field shares `FlowTexture`'s class.
