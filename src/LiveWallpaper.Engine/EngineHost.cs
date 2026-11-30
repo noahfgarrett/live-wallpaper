@@ -7,6 +7,7 @@ using LiveWallpaper.Core.Diagnostics;
 using LiveWallpaper.Core.Geometry;
 using LiveWallpaper.Core.Ipc;
 using LiveWallpaper.Core.Library;
+using LiveWallpaper.Core.Lights;
 using LiveWallpaper.Core.Models;
 using LiveWallpaper.Core.Rendering;
 using LiveWallpaper.Core.Settings;
@@ -39,6 +40,9 @@ public sealed class EngineHost
     private readonly AttachRetryPolicy _retry = new();
     private readonly List<ActiveWallpaper> _wallpapers = [];
     private readonly Dictionary<Guid, LightsDetector> _lightsDetectors = [];
+    // Bulbs found before a rebuild, by photo, regions and Sensitivity, so a rebuild shows them at once instead of going
+    // dark until a new detection finishes. Kept to the keys the latest build uses. Engine UI thread only.
+    private readonly Dictionary<LightsKey, LightList> _lightsFound = [];
     private readonly ConcurrentQueue<PendingRequest> _requests = new();
     private readonly EngineDiagnostics _diagnostics = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
@@ -680,11 +684,13 @@ public sealed class EngineHost
     }
 
     /// <summary>
-    /// One detector per library item on screen, shared by every monitor showing it. Its first detection starts here, on a worker,
-    /// so building never waits on it; the bulbs appear when it finishes.
+    /// One detector per library item on screen, shared by every monitor showing it. Bulbs found before the rebuild for the
+    /// same photo, regions and Sensitivity are shown at once. Otherwise the first detection starts here, on a worker, so
+    /// building never waits on it; the bulbs appear when it finishes.
     /// </summary>
     private void StartLightsDetection(IReadOnlyList<LibraryItem> library)
     {
+        var used = new HashSet<LightsKey>();
         foreach (var shown in _wallpapers.GroupBy(w => w.ItemId))
         {
             var item = library.FirstOrDefault(i => i.Id == shown.Key);
@@ -693,7 +699,14 @@ public sealed class EngineHost
                 continue;
             }
             var targets = shown.Select(w => w.Lights).ToList();
-            _lightsDetectors.Add(item.Id, new LightsDetector(item.Id, _library.ImagePath(item), item.Lights, targets, OnLightsPublished, TimeProvider.System));
+            var key = new LightsKey(_library.ImagePath(item), item.Lights.Regions, item.Lights.Settings.SensitivityPct);
+            used.Add(key);
+            var known = _lightsFound.GetValueOrDefault(key);
+            _lightsDetectors.Add(item.Id, new LightsDetector(item.Id, key.ImagePath, item.Lights, targets, known, OnLightsPublished, TimeProvider.System));
+        }
+        foreach (var stale in _lightsFound.Keys.Where(k => !used.Contains(k)).ToList())
+        {
+            _lightsFound.Remove(stale);
         }
     }
 
@@ -706,10 +719,15 @@ public sealed class EngineHost
 
     private void Teardown()
     {
-        // Detectors first: once disposed they never publish, so no worker touches an effect after it's disposed.
+        // Detectors first: once disposed they never publish, so no worker touches an effect after it's disposed. Their
+        // last bulbs are kept for the next build.
         foreach (var detector in _lightsDetectors.Values)
         {
             detector.Dispose();
+            if (detector.Latest is { } latest)
+            {
+                _lightsFound[latest.Key] = latest.List;
+            }
         }
         _lightsDetectors.Clear();
         foreach (var wallpaper in _wallpapers)

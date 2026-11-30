@@ -68,6 +68,33 @@ public sealed class DetectionSchedulerTests
     }
 
     [Fact]
+    public void RequestNow_RunsWithoutTheDebounce()
+    {
+        using var harness = new Harness();
+
+        harness.Scheduler.RequestNow(1);
+        harness.Time.Advance(TimeSpan.Zero);
+
+        Assert.Equal([1], harness.Runs);
+        Assert.Equal([10], harness.Published);
+    }
+
+    [Fact]
+    public void RequestNow_ThenRequest_DebouncesTheLatest()
+    {
+        using var harness = new Harness();
+
+        harness.Scheduler.RequestNow(1);
+        harness.Scheduler.Request(2);
+        harness.Time.Advance(Debounce - TimeSpan.FromMilliseconds(1));
+        Assert.Empty(harness.Runs);
+
+        harness.Time.Advance(TimeSpan.FromMilliseconds(1));
+
+        Assert.Equal([2], harness.Runs);
+    }
+
+    [Fact]
     public void Request_DuringRun_CancelsAndRunsLatest()
     {
         using var harness = new Harness();

@@ -36,7 +36,15 @@ public sealed class DetectionScheduler<TInput, TResult> : IDisposable
     }
 
     /// <summary>Asks for a run with this input after the debounce. Replaces any request still waiting and cancels a run in progress. Ignored after <see cref="Dispose"/>.</summary>
-    public void Request(TInput input)
+    public void Request(TInput input) => Schedule(input, _debounce);
+
+    /// <summary>
+    /// As <see cref="Request"/>, but the run starts as soon as the timer's thread picks it up, without the debounce: for a
+    /// first request that no burst of edits can follow yet. A later <see cref="Request"/> still replaces it.
+    /// </summary>
+    public void RequestNow(TInput input) => Schedule(input, TimeSpan.Zero);
+
+    private void Schedule(TInput input, TimeSpan delay)
     {
         lock (_gate)
         {
@@ -47,7 +55,7 @@ public sealed class DetectionScheduler<TInput, TResult> : IDisposable
             _pending = new Box(input);
             _isDue = false;
             _running?.Cancel();
-            _timer.Change(_debounce, Timeout.InfiniteTimeSpan);
+            _timer.Change(delay, Timeout.InfiniteTimeSpan);
         }
     }
 
