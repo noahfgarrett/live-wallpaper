@@ -83,6 +83,23 @@ public sealed class LightFinderTests
             }
         }
 
+        /// <summary>A flat glow: full brightness inside the radius, falling off over one pixel, blended in with max.</summary>
+        public void SoftDisc(int cx, int cy, double radius)
+        {
+            var reach = (int)Math.Ceiling(radius) + 1;
+            for (var y = cy - reach; y <= cy + reach; y++)
+            {
+                for (var x = cx - reach; x <= cx + reach; x++)
+                {
+                    var distance = Math.Sqrt(((x - cx) * (x - cx)) + ((y - cy) * (y - cy)));
+                    var value = Math.Clamp(radius + 0.5 - distance, 0, 1);
+                    var i = ((y * W) + x) * 4;
+                    var level = (byte)Math.Max(Pixels[i], Math.Round(value * 255));
+                    Set(x, y, level, level, level);
+                }
+            }
+        }
+
         public LightList Find(RegionSet regions, double sensitivityPct) =>
             LightFinder.Find(Pixels, W, H, Stride, regions, sensitivityPct);
     }
@@ -183,6 +200,57 @@ public sealed class LightFinderTests
         image.Disc(402, 500, 0, 0.6);
 
         Assert.Equal(2, image.Find(WholeImage, 50).Bulbs.Count);
+    }
+
+    [Fact]
+    public void Find_SaturatedBulbsTwoPixelsApartAndStaggered_BothFound()
+    {
+        var image = new TestImage(Width, Height);
+        image.Disc(397, 499, 1.5, 1.0);
+        image.Disc(401, 501, 1.5, 1.0);
+
+        var list = image.Find(WholeImage, 50);
+
+        Assert.Equal(2, list.Bulbs.Count);
+    }
+
+    [Theory]
+    [InlineData(4.5)]
+    [InlineData(9)]
+    public void Find_OversizedGlow_ExcludedAtLowSensitivityFoundAtHigh(double glowRadius)
+    {
+        var image = new TestImage(Width, Height);
+        image.SoftDisc(400, 500, glowRadius);
+
+        Assert.Empty(image.Find(WholeImage, 0).Bulbs);
+        Assert.Single(image.Find(WholeImage, 100).Bulbs);
+    }
+
+    [Fact]
+    public void Find_BigSaturatedBlockInA4kImage_Under250msAndNotALight()
+    {
+        var image = new TestImage(4096, 2304);
+        for (var y = 800; y < 1000; y++)
+        {
+            for (var x = 1000; x < 1300; x++)
+            {
+                image.Set(x, y, 255, 255, 255);
+            }
+        }
+        _ = image.Find(WholeImage, 100);
+
+        var best = TimeSpan.MaxValue;
+        LightList list = LightList.Empty;
+        for (var run = 0; run < 3; run++)
+        {
+            var watch = Stopwatch.StartNew();
+            list = image.Find(WholeImage, 100);
+            watch.Stop();
+            best = watch.Elapsed < best ? watch.Elapsed : best;
+        }
+
+        Assert.Empty(list.Bulbs);
+        Assert.True(best < TimeSpan.FromMilliseconds(250), $"best of 3 was {best.TotalMilliseconds:F0} ms");
     }
 
     [Fact]

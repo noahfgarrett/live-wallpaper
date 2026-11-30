@@ -69,7 +69,7 @@ public static class LightFinder
         var maxRadius = Lerp(4, 14, s) * scale;
         var boxRadius = (int)Math.Round(BoxRadiusAtReference * scale);
         var minSeparation = Math.Max(MinSeparationPx, MinSeparationAtReference * scale);
-        // A bulb of radius <= Rmax reaches at most one diameter from its peak (a flat top's peak sits on its edge).
+        // The scanned area is padded by what the box blur and a bulb's measuring can reach.
         var measureReach = (2 * (int)Math.Ceiling(maxRadius)) + 1;
 
         if (!TryFindMaskBounds(mask, width, height, out var scanX0, out var scanY0, out var scanX1, out var scanY1))
@@ -114,7 +114,7 @@ public static class LightFinder
                 continue;
             }
             var background = BoxAverage(table, area, peak.X, peak.Y, boxRadius);
-            var isBulb = TryMeasure(luminance, claimed, queue, area, peak, background, measureReach, out var cx, out var cy, out var radius);
+            var isBulb = TryMeasure(luminance, claimed, queue, area, peak, background, maxRadius, out var cx, out var cy, out var radius);
             if (!isBulb)
             {
                 continue;
@@ -228,25 +228,22 @@ public static class LightFinder
         return peaks;
     }
 
-    /// <summary>True when no pixel in the 5 × 5 neighbourhood is brighter, and of equal ones, none comes earlier in reading order.</summary>
+    /// <summary>
+    /// True when no pixel in the 5 × 5 neighbourhood is brighter. Equal pixels do not disqualify, so every pixel of a
+    /// flat (saturated) bulb top is a candidate and neighbouring flat bulbs cannot hide each other; the twins of one
+    /// plateau are dropped later, because measuring the first one claims the whole plateau.
+    /// </summary>
     private static bool IsLocalMaximum(float[] luminance, Area area, int x, int y, float l)
     {
         var y0 = Math.Max(0, y - area.Y - PeakHalfWindow);
         var y1 = Math.Min(area.Height - 1, y - area.Y + PeakHalfWindow);
         var x0 = Math.Max(0, x - area.X - PeakHalfWindow);
         var x1 = Math.Min(area.Width - 1, x - area.X + PeakHalfWindow);
-        var cy = y - area.Y;
-        var cx = x - area.X;
         for (var ny = y0; ny <= y1; ny++)
         {
             for (var nx = x0; nx <= x1; nx++)
             {
-                var n = luminance[(ny * area.Width) + nx];
-                if (n > l)
-                {
-                    return false;
-                }
-                if (n == l && (ny < cy || (ny == cy && nx < cx)))
+                if (luminance[(ny * area.Width) + nx] > l)
                 {
                     return false;
                 }
@@ -258,27 +255,24 @@ public static class LightFinder
     /// <summary>
     /// Measures a bulb as the pixels above B + 0.5 × (L − B) that connect to the peak (8-connected) without rising
     /// (beyond a small noise tolerance) on the way down. Bulbs only a few pixels apart, separated by a saddle, stay
-    /// separate, and the measured set is the bulb's own. Growth is bounded to <paramref name="reach"/> pixels from the
-    /// peak: a set that gets there is bigger than Rmax and is not a bulb at this sensitivity (a lit window, not a
-    /// lantern), so it is excluded rather than clamped. Every pixel reached is marked in <paramref name="claimed"/> so
-    /// the other tied peaks of the same blob are skipped. Radius is the equivalent circle of the set, at least 1.
+    /// separate, and the measured set is the bulb's own. A set whose equivalent circle, sqrt(count/π), is bigger than
+    /// Rmax is not a bulb at this sensitivity (a lit window, not a lantern) and is excluded, not clamped.
+    /// Every pixel of the set is claimed, bulb or not, and claimed pixels block later floods: each pixel is visited
+    /// once per call, so a huge saturated blob costs one pass however many of its pixels are candidate peaks, and the
+    /// other tied peaks of a blob are skipped by the caller.
     /// </summary>
     private static bool TryMeasure(
-        float[] luminance, byte[] claimed, List<int> queue, Area area, Peak peak, float background, int reach,
+        float[] luminance, byte[] claimed, List<int> queue, Area area, Peak peak, float background, double maxRadius,
         out double centreX, out double centreY, out double radius)
     {
-        const byte Queued = 2;
         var threshold = background + (BlobFraction * (peak.Luminance - background));
-        var px = peak.X - area.X;
-        var py = peak.Y - area.Y;
         queue.Clear();
-        var start = (py * area.Width) + px;
+        var start = ((peak.Y - area.Y) * area.Width) + peak.X - area.X;
         queue.Add(start);
-        claimed[start] |= Queued;
+        claimed[start] = 1;
         var sumX = 0L;
         var sumY = 0L;
-        var isTooLarge = false;
-        for (var head = 0; head < queue.Count && !isTooLarge; head++)
+        for (var head = 0; head < queue.Count; head++)
         {
             var index = queue[head];
             var x = index % area.Width;
@@ -291,34 +285,26 @@ public static class LightFinder
                 for (var nx = Math.Max(0, x - 1); nx <= Math.Min(area.Width - 1, x + 1); nx++)
                 {
                     var n = (ny * area.Width) + nx;
-                    if ((claimed[n] & Queued) != 0 || luminance[n] < threshold || luminance[n] > ceiling)
+                    if (claimed[n] != 0 || luminance[n] < threshold || luminance[n] > ceiling)
                     {
                         continue;
                     }
-                    if (Math.Abs(nx - px) > reach || Math.Abs(ny - py) > reach)
-                    {
-                        isTooLarge = true;
-                        continue;
-                    }
-                    claimed[n] |= Queued;
+                    claimed[n] = 1;
                     queue.Add(n);
                 }
             }
         }
 
         var count = queue.Count;
-        foreach (var index in queue)
-        {
-            claimed[index] = 1;
-        }
-        if (isTooLarge)
+        var equivalentRadius = Math.Sqrt(count / Math.PI);
+        if (equivalentRadius > maxRadius)
         {
             centreX = centreY = radius = 0;
             return false;
         }
         centreX = area.X + ((double)sumX / count) + 0.5;
         centreY = area.Y + ((double)sumY / count) + 0.5;
-        radius = Math.Max(1, Math.Sqrt(count / Math.PI));
+        radius = Math.Max(1, equivalentRadius);
         return true;
     }
 
