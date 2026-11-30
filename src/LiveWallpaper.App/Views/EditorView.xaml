@@ -292,12 +292,29 @@
                 <Grid Margin="0,12,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="8" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
                     <ui:Button x:Name="AddRegionButton" Grid.Column="0" HorizontalAlignment="Stretch" Appearance="Primary" Click="OnAddRegion" Icon="{ui:SymbolIcon Add24}" />
-                    <ui:Button x:Name="DeleteRegionButton" Grid.Column="2" HorizontalAlignment="Stretch" Click="OnDeleteRegion" Icon="{ui:SymbolIcon Delete24}" IsEnabled="False" />
+                    <!-- Its own left margin, so the gap goes with it on the glass tab, where it is hidden. -->
+                    <ToggleButton
+                        x:Name="MagicWandToggle"
+                        Grid.Column="1"
+                        Margin="8,0,0,0"
+                        VerticalAlignment="Stretch"
+                        AutomationProperties.Name="Magic wand"
+                        Click="OnMagicWandClick"
+                        IsEnabled="False"
+                        ToolTipService.ShowOnDisabled="True">
+                        <ui:SymbolIcon FontSize="18" Symbol="Wand24" />
+                    </ToggleButton>
+                    <ui:Button x:Name="DeleteRegionButton" Grid.Column="3" HorizontalAlignment="Stretch" Click="OnDeleteRegion" Icon="{ui:SymbolIcon Delete24}" IsEnabled="False" />
                 </Grid>
+                <StackPanel x:Name="WandTolerancePanel" Visibility="Collapsed">
+                    <DockPanel Margin="0,16,0,4"><TextBlock x:Name="WandToleranceValue" DockPanel.Dock="Right" Style="{StaticResource HelpText}" /><TextBlock Text="Tolerance" /></DockPanel>
+                    <Slider x:Name="WandTolerance" IsSnapToTickEnabled="True" LargeChange="10" Maximum="100" Minimum="0" SmallChange="1" TickFrequency="1" ValueChanged="OnWandToleranceChanged" />
+                </StackPanel>
                 <DockPanel x:Name="InvertRow" Margin="0,16,0,0">
                     <ui:ToggleSwitch x:Name="InvertRegions" DockPanel.Dock="Right" Checked="OnInvertChanged" Unchecked="OnInvertChanged" />
                     <TextBlock x:Name="InvertLabel" Margin="0,0,12,0" VerticalAlignment="Center" TextWrapping="Wrap" />
@@ -318,6 +335,7 @@
                     <ui:Button x:Name="RedoButton" Grid.Column="2" HorizontalAlignment="Stretch" Click="OnRedo" Content="Redo" Icon="{ui:SymbolIcon ArrowRedo24}" IsEnabled="False" ToolTip="Redo (Ctrl+Y)" />
                 </Grid>
                 <TextBlock x:Name="CornerHelp" Margin="0,8,0,0" Style="{StaticResource HelpText}" Text="Click an edge to add a corner. Right-click a corner, or select it and press Delete, to remove it." />
+                <TextBlock x:Name="WandHelp" Margin="0,8,0,0" Style="{StaticResource HelpText}" Text="Click to grab similar colours; drag to brush. Alt-click to remove, Shift-click for a new region. Drag a corner or the arrow to fine-tune." Visibility="Collapsed" />
 
                 <TextBlock Style="{StaticResource SectionLabel}" Text="Scaling" />
                 <ComboBox x:Name="ScalingChoice" SelectionChanged="OnScalingChanged">
