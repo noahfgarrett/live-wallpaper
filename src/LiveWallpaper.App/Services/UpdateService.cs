@@ -98,12 +98,6 @@ public sealed class UpdateService(EngineConnection engine, string appDirectory) 
             Log.Info("update", "event=install-cancelled stage=extracted");
             ct.ThrowIfCancellationRequested();
         }
-        if (!UpdatePackage.HasRequiredFiles(swap.NewDirectory))
-        {
-            // Antivirus can quarantine a freshly extracted, unsigned exe; never install a build with a file missing.
-            swap.Recover(Running);
-            return UpdateFailure.NotABuild;
-        }
 
         IsInstalling = true;
         try
@@ -122,6 +116,13 @@ public sealed class UpdateService(EngineConnection engine, string appDirectory) 
     {
         progress.Report(new UpdateProgress.Installing());
         await StopEngineAsync().ConfigureAwait(false);
+        if (!UpdatePackage.HasRequiredFiles(swap.NewDirectory))
+        {
+            // Antivirus can quarantine a freshly extracted, unsigned exe; checked as late as possible, never install without it.
+            swap.Recover(Running);
+            await engine.EnsureRunningAsync(CancellationToken.None).ConfigureAwait(false);
+            return UpdateFailure.NotABuild;
+        }
         SwapOutcome outcome;
         try
         {
