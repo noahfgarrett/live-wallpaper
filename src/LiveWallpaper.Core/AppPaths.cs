@@ -12,4 +12,7 @@ public static class AppPaths
     public static string LogDirectory { get; } = Path.Combine(DataDirectory, "logs");
 
     public static string RunningMarkerFile { get; } = Path.Combine(DataDirectory, "engine.running");
+
+    /// <summary>Where update zips are downloaded before they are checked and extracted into the app folder.</summary>
+    public static string UpdatesDirectory { get; } = Path.Combine(DataDirectory, "updates");
 }
