@@ -159,13 +159,16 @@ public sealed class PixelMask
     }
 
     /// <summary>Grows the mask by a disc of the given radius.</summary>
-    public PixelMask Dilate(int radius) => Morph(radius, isDilate: true);
+    public PixelMask Dilate(int radius) => Morph(radius, isDilate: true, isOutsideSet: false);
 
     /// <summary>Shrinks the mask by a disc of the given radius; the image border counts as empty.</summary>
-    public PixelMask Erode(int radius) => Morph(radius, isDilate: false);
+    public PixelMask Erode(int radius) => Morph(radius, isDilate: false, isOutsideSet: false);
 
-    /// <summary>Dilate then erode with the same disc: bridges gaps narrower than twice the radius.</summary>
-    public PixelMask Close(int radius) => Dilate(radius).Erode(radius);
+    /// <summary>
+    /// Dilate then erode with the same disc: bridges gaps narrower than twice the radius.
+    /// The image border does not erode, so the result always contains the original mask.
+    /// </summary>
+    public PixelMask Close(int radius) => Dilate(radius).Morph(radius, isDilate: false, isOutsideSet: true);
 
     /// <summary>
     /// The 8-connected components with at least <paramref name="minPixels"/> pixels, each with its
@@ -175,7 +178,7 @@ public sealed class PixelMask
     {
         var labels = new int[_bits.Length];
         var queue = new int[_bits.Length];
-        var pieces = new List<PixelMask>();
+        var pieces = new List<(PixelMask Piece, int Start)>();
         var nextLabel = 0;
 
         for (var start = 0; start < _bits.Length; start++)
@@ -189,11 +192,20 @@ public sealed class PixelMask
             var (size, left, top, right, bottom) = LabelComponent(start, nextLabel, labels, queue);
             if (size >= minPixels)
             {
-                pieces.Add(FilledPiece(labels, nextLabel, left, top, right, bottom));
+                pieces.Add((FilledPiece(labels, nextLabel, left, top, right, bottom), start));
             }
         }
 
-        return [.. pieces.OrderByDescending(static p => p.Count)];
+        // A component inside another's hole is already part of that larger filled piece.
+        var kept = new List<(PixelMask Piece, int Start)>();
+        foreach (var candidate in pieces.OrderByDescending(static p => p.Piece.Count))
+        {
+            if (!kept.Any(k => k.Piece._bits[candidate.Start] != 0))
+            {
+                kept.Add(candidate);
+            }
+        }
+        return [.. kept.Select(static k => k.Piece)];
     }
 
     private (int Size, int Left, int Top, int Right, int Bottom) LabelComponent(int start, int label, int[] labels, int[] queue)
@@ -291,7 +303,7 @@ public sealed class PixelMask
         }
     }
 
-    private PixelMask Morph(int radius, bool isDilate)
+    private PixelMask Morph(int radius, bool isDilate, bool isOutsideSet)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(radius);
         if (radius == 0 || Width == 0 || Height == 0)
@@ -323,7 +335,7 @@ public sealed class PixelMask
         {
             for (var x = 0; x < Width; x++)
             {
-                if (DiscHolds(prefix, stride, halfWidths, radius, x, y, isDilate))
+                if (DiscHolds(prefix, stride, halfWidths, radius, x, y, isDilate, isOutsideSet))
                 {
                     result._bits[(y * Width) + x] = 1;
                     count++;
@@ -334,8 +346,8 @@ public sealed class PixelMask
         return result;
     }
 
-    // Dilate: some pixel under the disc is set. Erode: every cell of the disc is inside the grid and set.
-    private bool DiscHolds(int[] prefix, int stride, int[] halfWidths, int radius, int x, int y, bool isDilate)
+    // Dilate: some pixel under the disc is set. Erode: every cell of the disc is set; cells outside the grid count as empty, or as set when isOutsideSet.
+    private bool DiscHolds(int[] prefix, int stride, int[] halfWidths, int radius, int x, int y, bool isDilate, bool isOutsideSet)
     {
         for (var dy = -radius; dy <= radius; dy++)
         {
@@ -350,6 +362,15 @@ public sealed class PixelMask
                 if (isRowInside && SetInRow(prefix, stride, sy, Math.Max(0, from), Math.Min(Width - 1, to)) > 0)
                 {
                     return true;
+                }
+            }
+            else if (isOutsideSet)
+            {
+                var clampedFrom = Math.Max(0, from);
+                var clampedTo = Math.Min(Width - 1, to);
+                if (isRowInside && SetInRow(prefix, stride, sy, clampedFrom, clampedTo) != (clampedTo - clampedFrom + 1))
+                {
+                    return false;
                 }
             }
             else if (!isRowInside || from < 0 || to >= Width || SetInRow(prefix, stride, sy, from, to) != (to - from + 1))

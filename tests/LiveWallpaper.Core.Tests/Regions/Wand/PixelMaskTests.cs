@@ -240,4 +240,42 @@ public sealed class PixelMaskTests
 
         Assert.Equal(1, mask.Count);
     }
+
+    [Fact]
+    public void Close_LeavesABorderTouchingBlockUnchanged()
+    {
+        var mask = Block(30, 30, 0, 0, 30, 30);
+
+        var closed = mask.Close(3);
+
+        Assert.Equal(900, closed.Count);
+    }
+
+    [Fact]
+    public void Close_ContainsTheOriginalWhenTouchingAllFourEdges()
+    {
+        var mask = Block(40, 40, 0, 10, 40, 20);
+        mask.UnionWith(Block(40, 40, 10, 0, 20, 40));
+
+        var closed = mask.Close(2);
+
+        var lost = mask.Clone();
+        lost.ExceptWith(closed);
+        Assert.Equal(0, lost.Count);
+    }
+
+    [Fact]
+    public void Pieces_DropAnIslandInsideAnotherPiecesHole()
+    {
+        var ring = Disc(80, 80, 40, 40, 30);
+        ring.ExceptWith(Disc(80, 80, 40, 40, 15));
+        var island = Disc(80, 80, 40, 40, 5);
+        ring.UnionWith(island);
+
+        var pieces = ring.Pieces(1);
+
+        Assert.Single(pieces);
+        Assert.True(pieces[0][40, 40]);
+        Assert.True(pieces[0][44, 40]);
+    }
 }
