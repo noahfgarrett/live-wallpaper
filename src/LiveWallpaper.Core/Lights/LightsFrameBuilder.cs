@@ -21,7 +21,12 @@ public struct LightsFrameConstants
 
     /// <summary>In [0, 1].</summary>
     public float Intensity;
-    public float Padding0;
+
+    /// <summary>
+    /// The twinkle rate, 1 to 10, from <see cref="LightsClock.Rate"/>. The shader divides twinkle-clock seconds by it to
+    /// get real seconds, so the rise and decay keep their length at any How often.
+    /// </summary>
+    public float Rate;
     public float Padding1;
     public float Padding2;
 }
@@ -58,6 +63,7 @@ public static class LightsFrameBuilder
         result.TwinklePhase = (float)twinklePhase;
         result.TimePhase = (float)timePhase;
         result.Intensity = (float)(SnowModel.ClampPct(settings.IntensityPct) / 100);
+        result.Rate = (float)LightsClock.Rate(settings.HowOftenPct);
     }
 
     /// <summary>Writes one instance per bulb into <paramref name="destination"/>.</summary>

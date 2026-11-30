@@ -144,14 +144,20 @@ The bead is placed so it stays inside its cell.
 **Shader**, for each pixel `px` with field `(dir, peak, hw)`:
 - `swayMul = 2 × sway`, with `sway = SwayPct / 100` (×1 at the default 50, ×2 at 100).
 - `swayPx = peak × hw × swayMul × (0.35 + 0.65 × g(delay))`.
-- **Flutter**†: `q = px / (6 × scale)`, `p0 = flutterPhase`, `p1 = frac(p0 + 0.5)`, `w = |2·p0 − 1|`, `drift = (1, 0.43) × 5` (5 noise cells per 2 s cycle, a calm rustle), `n = lerp(Noise(q + drift·p0), Noise(q + drift·p1 + (17.3, 5.1)), w)`, and `flutterPx = flutter × 3 px × scale × hw × (n − 0.5)` with `flutter = FlutterPct / 100`. That is ±0.6 px at the default Flutter 40 and ±1.5 px at 100; the design's 1.2 px couldn't be seen. Noise is Water's value noise.
+- **Flutter**†, a two-phase cross-fade of scrolling noise:
+  - `q = px / (6 × scale)`, `p0 = flutterPhase`, `p1 = frac(p0 + 0.5)`, and the cross-fade weight `blend = |2·p0 − 1|`.
+  - `drift = (1, 0.43) × 5`: 5 noise cells per 2 s cycle, a calm rustle.
+  - `n0 = Noise(q + drift·p0)` and `n1 = Noise(q + drift·p1 + (17.3, 5.1))`. The offset makes the two phases differ.
+  - `n = lerp(n0, n1, blend)`.
+  - `flutterPx = flutter × 3 px × scale × hw × (n − 0.5)`, with `flutter = FlutterPct / 100`. That is ±0.6 px at the default Flutter 40 and ±1.5 px at 100; the design's 1.2 px couldn't be seen.
+  - Noise is Water's value noise.
 - `offset = dir × swayPx + perp × flutterPx`, with `perp = (−dir.y, dir.x)`.
-- **Weight:** `w = smoothstep(0, 0.05, hw) × smoothstep(0.5, 1, mask(px))`. The mask is 0.5 on the polygon edge, so the remap pins the content there and fades the displacement in over the inner half of the feather.
-- **Output:** `lerp(photo(px), photo(px − offset), w)`. Discard outside the displayed image, where the field's peak is 0, or where `w ≤ 0`.
+- **Weight:** `weight = smoothstep(0, 0.05, hw) × smoothstep(0.5, 1, mask(px))`. The mask is 0.5 on the polygon edge, so the remap pins the content there and fades the displacement in over the inner half of the feather.
+- **Output:** `lerp(photo(px), photo(px − offset), weight)`. Discard outside the displayed image, where the field's peak is 0, or where `weight ≤ 0`.
 - **The mask channel:** read the mask from the channel that actually carries the feathered coverage. In the app that's `.r` of the single-channel `RegionMask` texture, as Water reads it; its feather is the region set's Soft edge (σ = featherPx / 2). The spike's mask was a blurred canvas fill whose colour is white everywhere it drew, so its coverage was only in `.a`. Reading `.r` there gave 1 everywhere: no feather and a hard seam at the region's edge.
 - `scale` is `WindFrameConstants.Scale` (target height / 1080). The spike used the displayed image height / 1080, which is the same for an image that isn't cropped vertically.
 
-**Swaying bulbs:** Lights evaluates the same `offset × w` at each bulb's centre (same field, mask and gust phases), via the shared `WindMotion.hlsli`.
+**Swaying bulbs:** Lights evaluates the same `offset × weight` at each bulb's centre (same field, mask and gust phases), via the shared `WindMotion.hlsli`.
 
 ## Lights
 
@@ -169,7 +175,7 @@ The bead is placed so it stays inside its cell.
 - `ΔL = lerp(0.30, 0.10, s)`.
 - `Rmax = lerp(4, 14, s) × k` px.
 
-**Isolation ring test**† (a spike addition, in a variant the spike didn't have):
+**Isolation ring test**†: Core's arc-count variant of the spike's ring test (a spike addition).
 - The ring has radius `R = max(4, Rmax + 1)` px, just outside the largest allowed bulb, and `N = max(24, ceil(2πR))` samples (about one per pixel of circumference) at `round(peak + R × (cos, sin)(2π i / N))`.
 - A sample is bright when `L > B + 0.5 × (Lpeak − B)`, with B the peak's background. Samples outside the image are dark.
 - **Keep the candidate when the bright samples form at most 2 runs (arcs, counted around the circle), covering at most 25 % of the ring.**
@@ -182,7 +188,7 @@ The bead is placed so it stays inside its cell.
 - **On the user's photo** (the spike's two default regions, Sensitivity 50): 814 before the ring and the new Lmin, 158 with the spike's rule, 150 with the runs variant. On the left pine the variant keeps 17 that the spike's rule drops (most of them on the light string) and drops 3. On the cabin it keeps 23 the spike's rule drops and drops 44: it loses some bulbs of the dense icicle eaves (a curtain of bulbs crosses the ring as many arcs) and lets in a few bright spots on lit window frames. Lowering the 25 % cap to 20 % or 15 % changes little (141 and 129). Detection takes about 3 ms there.
 
 **Twinkle** (Core `LightsClock` in double; shader per bulb `id = seed`):
-- `rate = 9 / lerp(9, 0.9, howOften)`, `howOften = HowOftenPct / 100`. The CPU integrates `twinklePhase = frac(twinklePhase + dt × rate / P)`. The rate is also needed in the shader, to turn twinkle-clock seconds into real seconds; `LightsFrameConstants` doesn't carry it yet.
+- `rate = 9 / lerp(9, 0.9, howOften)`, `howOften = HowOftenPct / 100`. The CPU integrates `twinklePhase = frac(twinklePhase + dt × rate / P)`. The shader gets the same rate from `LightsFrameConstants.Rate`, to turn twinkle-clock seconds into real seconds.
 - Cycles: `N = max(1, round(P / (9 × lerp(0.6, 1.4, Rnd(id, 0)))))`, `Tq = P / N` (twinkle-clock seconds).
 - `c = twinklePhase × N`, `k = floor(c)`, `u = c − k`, `kp = (k + N − 1) mod N`.
 - A twinkle starts at `start(k) = Rnd(Hash(id ^ (k × 0x27d4eb2d + 0x165667b1)), 1)` of its cycle.
@@ -192,7 +198,7 @@ The bead is placed so it stays inside its cell.
 - Hash, Rnd and Noise are Water's.
 
 **Sprite** (`DrawInstanced(4, bulbCount)`, additive `ONE, ONE`, so never darker than the photo):
-- Centre: `ImageDest.xy + (x, y) × ImageDest.zw`, plus the wind `offset × w` at that point when Wind is on.
+- Centre: `ImageDest.xy + (x, y) × ImageDest.zw`, plus the wind `offset × weight` at that point when Wind is on.
 - `r = max(radius × ImageDest.w, 0.75)` px.
 - Core radius `Rc = r × (1 + 0.6† × level)`: the bulb swells by up to 60 % at the peak (coreGrow, a spike addition). Its core is usually clipped already, so the core boost alone changes nothing visible.
 - Halo radius `Rh = r × (2 + 5 × intensity)`, with `intensity = IntensityPct / 100`.

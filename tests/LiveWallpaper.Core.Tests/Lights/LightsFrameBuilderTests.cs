@@ -182,6 +182,27 @@ public sealed class LightsFrameBuilderTests
         Assert.Throws<ArgumentException>(() => LightsFrameBuilder.WriteInstances(list, new LightInstance[1]));
     }
 
+    [Theory]
+    [InlineData(0, 1f)]
+    [InlineData(50, 9f / 4.95f)]
+    [InlineData(100, 10f)]
+    [InlineData(250, 10f)]
+    public void LightsFrame_CarriesTheTwinkleRate(double howOftenPct, float expectedRate)
+    {
+        var constants = new LightsFrameConstants();
+
+        LightsFrameBuilder.Build(0.25, 0.5, new LightsSettings(true, howOftenPct, 60, 50), new RectangleF(0, 0, 10, 10), new Size(10, 10), ref constants);
+
+        Assert.Equal(expectedRate, constants.Rate, 5);
+    }
+
+    [Fact]
+    public void LightsFrameConstants_Are48BytesWithRateInTheThirdVector()
+    {
+        Assert.Equal(48, Marshal.SizeOf<LightsFrameConstants>());
+        Assert.Equal(36, (int)Marshal.OffsetOf<LightsFrameConstants>(nameof(LightsFrameConstants.Rate)));
+    }
+
     [Fact]
     public void Structs_AreSixteenByteAligned()
     {
