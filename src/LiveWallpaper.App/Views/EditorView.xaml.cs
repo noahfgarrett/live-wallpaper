@@ -73,7 +73,7 @@ public partial class EditorView : UserControl
         var imageAspect = item.PixelWidth > 0 && item.PixelHeight > 0 ? item.PixelWidth / (double)item.PixelHeight : 1;
         foreach (var kind in Enum.GetValues<EffectKind>())
         {
-            var editor = new RegionEditor(RegionsOf(item, kind), ModeOf(kind), imageAspect);
+            var editor = new RegionEditor(RegionsOf(item, kind), ModeOf(kind), imageAspect, EffectRules.DefaultFlowFor(kind, imageAspect));
             editor.Changed += (_, _) => OnRegionsChanged(kind);
             _editors[kind] = editor;
             // One coalescer per effect, so a change to one effect's regions never replaces another's pending update.

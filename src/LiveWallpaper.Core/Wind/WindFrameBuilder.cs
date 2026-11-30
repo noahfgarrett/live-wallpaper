@@ -71,7 +71,7 @@ public static class WindFrameBuilder
     private const double BranchCellAtReference = 120;
     private const double BranchSpread = 0.35;
 
-    /// <summary>The default arrow's length in image heights (EffectRules.DefaultFlow, straight down).</summary>
+    /// <summary>The default arrow's length in image heights after aspect correction (EffectRules.DefaultFlowFor Wind, sideways).</summary>
     private const double DefaultArrowLength = 0.12;
 
     /// <param name="clock">The gust clock, already stepped for this frame.</param>

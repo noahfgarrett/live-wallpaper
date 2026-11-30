@@ -19,6 +19,22 @@ public sealed class EffectRulesNewKindsTests
     }
 
     [Fact]
+    public void DefaultFlowFor_Wind_PointsSidewaysWithAspectLengthOfDefault()
+    {
+        var flow = EffectRules.DefaultFlowFor(EffectKind.Wind, 2);
+
+        Assert.Equal(new RegionPoint(-0.06, 0), flow);
+    }
+
+    [Fact]
+    public void DefaultFlowFor_Water_IsDefaultFlow() =>
+        Assert.Equal(EffectRules.DefaultFlow, EffectRules.DefaultFlowFor(EffectKind.Water, 2));
+
+    [Fact]
+    public void DefaultFlowFor_WindOnVeryTallImage_StaysValid() =>
+        Assert.True(EffectRules.IsValidFlow(EffectRules.DefaultFlowFor(EffectKind.Wind, 0.05)));
+
+    [Fact]
     public void IsValid_WindInvalidFlow_False()
     {
         var set = new RegionSet([Triangle() with { Flow = new RegionPoint(double.PositiveInfinity, 0) }]);

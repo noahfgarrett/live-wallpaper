@@ -359,6 +359,21 @@ public sealed class RegionEditorTests
     }
 
     [Fact]
+    public void Flow_AddRegionWithWindDefault_HasSidewaysArrowOfDefaultLength()
+    {
+        const double aspect = 16 / 9.0;
+        var editor = new RegionEditor(RegionSet.Empty, RegionEditMode.Flow, aspect, EffectRules.DefaultFlowFor(EffectKind.Wind, aspect));
+        editor.SetView(FullView);
+
+        editor.AddRegion();
+
+        var flow = editor.State.Regions[0].Flow ?? default;
+        Assert.Equal(0, flow.Y);
+        Assert.True(flow.X < 0);
+        Assert.Equal(0.12, Math.Abs(flow.X) * aspect, 9);
+    }
+
+    [Fact]
     public void Free_AddRegion_HasNoArrow()
     {
         var editor = EditorWithQuad();

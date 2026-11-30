@@ -89,7 +89,7 @@ In the **Regions** panel (Snow and Rain; Glass and Water differ as described bel
 
 ### Wind regions
 
-- **Add region** on the Wind tab drops a 4-corner quad with the default arrow, the same as Water. Corners, the arrow handle and undo work as they do there.
+- **Add region** on the Wind tab drops a 4-corner quad whose arrow points sideways, to the left, with the default length (0.12 image heights after aspect correction, so `flow = (-0.12 / imageAspect, 0)`; `EffectRules.DefaultFlowFor`). Corners, the arrow handle and undo work as they do for Water. A wind region loaded without a flow still gets the repair default (straight down).
 - The arrow sets the wind: its direction is the way the tree or grass leans, and its length is the strength. A longer arrow bends it further.
 - Draw the region a little larger than the tree, so the tips and the edge of the foliage are inside it. Content outside the region doesn't move, so a region that cuts through a branch leaves the cut part still.
 - The wind field (`WindField` in Core, `WindTexture` in Rendering) has one cell per 4 × 4 target pixels. Each cell inside a region holds that region's arrow, and where regions overlap the later one wins. The motion is weighted by height within the region's bounding box: zero at the bottom and full at the top (`h^1.5`), so the base stays still and the tips move most. Even a region that stops short of the ground is anchored at its own bottom edge.
