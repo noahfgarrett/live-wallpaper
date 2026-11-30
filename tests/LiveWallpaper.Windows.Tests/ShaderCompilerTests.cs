@@ -55,6 +55,17 @@ public sealed class ShaderCompilerTests
     }
 
     [Fact]
+    public void ResolveIncludes_TwoIncludes_InlinesBothInOrder()
+    {
+        WindowsOnly.Require();
+
+        var source = ShaderCompiler.ResolveIncludes("#include \"Noise.hlsli\"\n#include \"WindMotion.hlsli\"\n", "Test.hlsl");
+
+        Assert.True(source.IndexOf("float Noise(float2 p)", StringComparison.Ordinal) < source.IndexOf("float2 WindOffset(float2 px)", StringComparison.Ordinal)
+            && !source.Contains("#include \"", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void ResolveIncludes_InlinesTheEmbeddedInclude()
     {
         WindowsOnly.Require();

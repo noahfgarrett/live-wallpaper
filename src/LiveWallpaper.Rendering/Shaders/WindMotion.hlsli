@@ -1,8 +1,8 @@
 // Shared wind motion (docs/effects-model.md, "Wind"). Wind.hlsl displaces the photo with it, and Lights.hlsl moves each
 // bulb by the same amount, so a bulb on a swaying tree moves exactly as the tree's pixels do.
-// ShaderCompiler inlines this file. Before the #include, the shader must declare SamplerState linearClamp and
-// float Noise(float2) (Water's value noise). Bind the wind constants at b1, the wind region mask at t1 and the
-// wind field at t2 (WindEffect.Published carries all three).
+// ShaderCompiler inlines this file. Before the #include, the shader must declare SamplerState linearClamp and include
+// Noise.hlsli (includes are one level deep, so this file cannot include it). Bind the wind constants at b1, the wind
+// region mask at t1 and the wind field at t2 (WindEffect.Published carries all three).
 
 // Field for field the same as LiveWallpaper.Core.Wind.WindFrameConstants (byte offsets on the right).
 cbuffer WindFrame : register(b1)
