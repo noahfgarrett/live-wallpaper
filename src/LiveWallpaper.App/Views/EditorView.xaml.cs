@@ -691,11 +691,11 @@ public partial class EditorView : UserControl
             EffectKind.Water => new(null, "Add water region", "Delete region",
                 "Add a region on a waterfall or river, then drag the arrow the way the water flows. A longer arrow flows faster."),
             EffectKind.Wind => new(null, "Add region", "Delete region",
-                "Add a region on the grass, leaves or hair, then drag the arrow the way the wind blows. A longer arrow bends it more."),
+                "Draw around a tree or grass, a little larger than it. Drag the arrow to set the wind's direction and strength."),
             EffectKind.Lights => new(null, "Add region", "Delete region",
                 "Draw around the lights you want to twinkle."),
             EffectKind.Sparkle => new("Sparkle everywhere except the regions", "Add region", "Delete region",
-                "Without regions, sparkles can appear anywhere on the picture. Add a region to keep them to one area."),
+                "Sparkle shows on bright snow. Leave it with no regions to sparkle everywhere, or draw where you want it."),
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown effect."),
         };
     }
