@@ -60,8 +60,10 @@ public static class WandGrab
 
     /// <summary>
     /// Adds to <paramref name="into"/> every 8-connected pixel inside <paramref name="limit"/> whose colour is within
-    /// <paramref name="threshold"/> (largest per-channel difference) of the seed colour. Pixels already in
-    /// <paramref name="into"/> are treated as visited. Does nothing when the seed is outside the limit.
+    /// <paramref name="threshold"/> (largest per-channel difference) of the seed colour: the 3 × 3 mean around the
+    /// seed, or the seed pixel's own colour when that pixel is not within the threshold of the mean (a speck in a
+    /// texture), so the seed pixel is always grabbed. Pixels already in <paramref name="into"/> are treated as visited.
+    /// Does nothing when the seed is outside the limit.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Flood(WandImage image, int x, int y, int threshold, PixelRect limit, PixelMask into)
@@ -72,7 +74,7 @@ public static class WandGrab
             return;
         }
 
-        var seed = SeedColour(image, x, y);
+        var seed = ReferenceColour(image, x, y, threshold);
         var left = Math.Max(0, limit.Left);
         var top = Math.Max(0, limit.Top);
         var right = Math.Min(image.Width, limit.Right);
@@ -160,6 +162,18 @@ public static class WandGrab
                 into.Bits.Slice((row * width) + left, right - left),
                 claimable.AsSpan((row * width) + left, right - left));
         }
+    }
+
+    // The colour a flood matches against: the 3 × 3 mean, unless the seed pixel itself is too far from it.
+    private static (byte B, byte G, byte R) ReferenceColour(WandImage image, int x, int y, int threshold)
+    {
+        var mean = SeedColour(image, x, y);
+        var i = ((y * image.Width) + x) * 4;
+        var own = (B: image.Bgra[i], G: image.Bgra[i + 1], R: image.Bgra[i + 2]);
+        var isOwnWithin = Math.Abs(own.B - mean.B) <= threshold
+            && Math.Abs(own.G - mean.G) <= threshold
+            && Math.Abs(own.R - mean.R) <= threshold;
+        return isOwnWithin ? mean : own;
     }
 
     // Marks which pixels of a row stretch are claimable: not in the grab yet, and within the threshold of the

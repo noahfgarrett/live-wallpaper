@@ -77,6 +77,54 @@ public sealed class WandGrabTests
         Assert.Equal(200 * 100, mask.Count);
     }
 
+    // A disc of radius 100 on sky, speckled like snowy needles: a checkerboard of dark green and snow, each channel
+    // off by up to ±10. Every 3 × 3 mean is a mix far from both colours; each colour is one 8-connected piece.
+    private static WandImage SpeckledDisc()
+    {
+        var random = new Random(7);
+        return Image(300, 300, (x, y) =>
+        {
+            var dx = x + 0.5 - 150;
+            var dy = y + 0.5 - 150;
+            if ((dx * dx) + (dy * dy) > 100 * 100)
+            {
+                return ((byte)120, (byte)160, (byte)210);
+            }
+            var (r, g, b) = (x + y) % 2 == 0 ? (30, 70, 35) : (235, 238, 240);
+            return (Jitter(r, random), Jitter(g, random), Jitter(b, random));
+        });
+    }
+
+    private static byte Jitter(int value, Random random) => (byte)Math.Clamp(value + random.Next(-10, 11), 0, 255);
+
+    [Fact]
+    public void Flood_OnASpeckledDisc_EveryClickGrabsItsColourAcrossTheDisc()
+    {
+        var image = SpeckledDisc();
+        var clicks = new Random(11);
+        var discArea = Math.PI * 100 * 100;
+
+        for (var n = 0; n < 50;)
+        {
+            var x = clicks.Next(300);
+            var y = clicks.Next(300);
+            var dx = x + 0.5 - 150;
+            var dy = y + 0.5 - 150;
+            if ((dx * dx) + (dy * dy) > 95 * 95)
+            {
+                continue;
+            }
+            n++;
+            var mask = new PixelMask(300, 300);
+
+            WandGrab.Flood(image, x, y, WandGrab.ThresholdFor(WandTool.DefaultTolerancePct), Whole(image), mask);
+
+            // One of the two colours: about half the disc.
+            Assert.True(mask[x, y], $"Click {n} at ({x}, {y}) did not grab its own pixel.");
+            Assert.InRange(mask.Count, discArea * 0.45, discArea * 0.55);
+        }
+    }
+
     [Fact]
     public void Flood_IsEightConnected()
     {
