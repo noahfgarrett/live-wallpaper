@@ -20,6 +20,7 @@ public sealed class PreviewRenderer : IDisposable
     private readonly nint _window;
     private readonly Thread _thread;
     private readonly Lock _gate = new();
+    private readonly PreviewLightsDetector _lightsDetector;
     private volatile bool _stop;
     private Size _size;
     private (string Path, WallpaperScaling Scaling, Size Reference)? _image;
@@ -28,6 +29,9 @@ public sealed class PreviewRenderer : IDisposable
     private RainSettings _rain = new();
     private GlassSettings _glass = new();
     private WaterSettings _water = new();
+    private WindSettings _wind = new();
+    private LightsSettings _lights = new();
+    private SparkleSettings _sparkle = new();
     private RegionSet _snowRegions = RegionSet.Empty;
     private RegionSet _rainRegions = RegionSet.Empty;
     private RegionSet _glassRegions = RegionSet.Empty;
@@ -39,10 +43,14 @@ public sealed class PreviewRenderer : IDisposable
     private volatile bool _thirtyFps;
     private PreviewCamera? _camera;
 
-    public PreviewRenderer(nint window, Size size)
+    /// <param name="window">The child window to draw into.</param>
+    /// <param name="size">Its size in pixels.</param>
+    /// <param name="onLightsFound">Called on a worker thread with the bulb count each time a Lights detection finishes.</param>
+    public PreviewRenderer(nint window, Size size, Action<int> onLightsFound)
     {
         _window = window;
         _size = size;
+        _lightsDetector = new PreviewLightsDetector(onLightsFound);
         _thread = new Thread(Run) { IsBackground = true, Name = "Live Wallpaper preview" };
         _thread.Start();
     }
@@ -65,6 +73,7 @@ public sealed class PreviewRenderer : IDisposable
             _image = (path, scaling, reference);
             _imageVersion++;
         }
+        _lightsDetector.SetImage(path);
     }
 
     public void SetSnow(SnowSettings settings) => Volatile.Write(ref _snow, settings);
@@ -74,6 +83,16 @@ public sealed class PreviewRenderer : IDisposable
     public void SetGlass(GlassSettings settings) => Volatile.Write(ref _glass, settings);
 
     public void SetWater(WaterSettings settings) => Volatile.Write(ref _water, settings);
+
+    public void SetWind(WindSettings settings) => Volatile.Write(ref _wind, settings);
+
+    public void SetLights(LightsSettings settings)
+    {
+        Volatile.Write(ref _lights, settings);
+        _lightsDetector.Apply(settings);
+    }
+
+    public void SetSparkle(SparkleSettings settings) => Volatile.Write(ref _sparkle, settings);
 
     public void SetRegions(EffectKind kind, RegionSet regions)
     {
@@ -97,6 +116,7 @@ public sealed class PreviewRenderer : IDisposable
                 break;
             case EffectKind.Lights:
                 Volatile.Write(ref _lightsRegions, regions);
+                _lightsDetector.SetRegions(regions);
                 break;
             case EffectKind.Sparkle:
                 Volatile.Write(ref _sparkleRegions, regions);
@@ -120,6 +140,8 @@ public sealed class PreviewRenderer : IDisposable
 
     public void Dispose()
     {
+        // The detector first: once disposed it never publishes, so no worker calls back after the renderer is gone.
+        _lightsDetector.Dispose();
         _stop = true;
         _thread.Join(TimeSpan.FromSeconds(2));
     }
@@ -201,10 +223,17 @@ public sealed class PreviewRenderer : IDisposable
                         effects.Rain.Apply(Volatile.Read(ref _rain));
                         effects.Glass.Apply(Volatile.Read(ref _glass));
                         effects.Water.Apply(Volatile.Read(ref _water));
+                        effects.Wind.Apply(Volatile.Read(ref _wind));
+                        effects.Lights.Apply(Volatile.Read(ref _lights));
+                        effects.Lights.SetLights(_lightsDetector.Latest);
+                        effects.Sparkle.Apply(Volatile.Read(ref _sparkle));
                         scene.SetRegions(EffectKind.Snow, Volatile.Read(ref _snowRegions));
                         scene.SetRegions(EffectKind.Rain, Volatile.Read(ref _rainRegions));
                         scene.SetRegions(EffectKind.Glass, Volatile.Read(ref _glassRegions));
                         scene.SetRegions(EffectKind.Water, Volatile.Read(ref _waterRegions));
+                        scene.SetRegions(EffectKind.Wind, Volatile.Read(ref _windRegions));
+                        scene.SetRegions(EffectKind.Lights, Volatile.Read(ref _lightsRegions));
+                        scene.SetRegions(EffectKind.Sparkle, Volatile.Read(ref _sparkleRegions));
                         scene.Update(new FrameTime(dt, now), render);
                         scene.Render(presenter.Begin(render), render);
                         presenter.Present(surface.BackBuffer, size, camera);
@@ -272,7 +301,13 @@ public sealed class PreviewRenderer : IDisposable
             scene.Effects.Add(glass);
             var water = new WaterEffect(gpu);
             scene.Effects.Add(water);
-            return (scene, new SceneEffects(snow, rain, glass, water));
+            var wind = new WindEffect(gpu, Seed ^ 0x85ebca6b);
+            scene.Effects.Add(wind);
+            var lights = new LightsEffect(gpu, Seed ^ 0xc2b2ae35);
+            scene.Effects.Add(lights);
+            var sparkle = new SparkleEffect(gpu, Seed ^ 0x27d4eb2f);
+            scene.Effects.Add(sparkle);
+            return (scene, new SceneEffects(snow, rain, glass, water, wind, lights, sparkle));
         }
         catch
         {
@@ -283,7 +318,7 @@ public sealed class PreviewRenderer : IDisposable
 
     private sealed record OverlayFrame(IReadOnlyList<OverlayShape> Shapes, float Scale);
 
-    private sealed record SceneEffects(SnowEffect Snow, RainEffect Rain, GlassEffect Glass, WaterEffect Water);
+    private sealed record SceneEffects(SnowEffect Snow, RainEffect Rain, GlassEffect Glass, WaterEffect Water, WindEffect Wind, LightsEffect Lights, SparkleEffect Sparkle);
 
     private static GpuDevice CreateGpu()
     {

@@ -72,6 +72,15 @@
                                         <Border Margin="0,0,6,6" Padding="8,2" CornerRadius="9" Background="#173F4A" Visibility="{Binding WaterBadge}">
                                             <TextBlock FontSize="11" Foreground="#80D8EA" Text="Water" />
                                         </Border>
+                                        <Border Margin="0,0,6,6" Padding="8,2" CornerRadius="9" Background="#22403A" Visibility="{Binding WindBadge}">
+                                            <TextBlock FontSize="11" Foreground="#9FDCC4" Text="Wind" />
+                                        </Border>
+                                        <Border Margin="0,0,6,6" Padding="8,2" CornerRadius="9" Background="#45361C" Visibility="{Binding LightsBadge}">
+                                            <TextBlock FontSize="11" Foreground="#FFD27F" Text="Lights" />
+                                        </Border>
+                                        <Border Margin="0,0,6,6" Padding="8,2" CornerRadius="9" Background="#33384A" Visibility="{Binding SparkleBadge}">
+                                            <TextBlock FontSize="11" Foreground="#E4EAFF" Text="Sparkle" />
+                                        </Border>
                                         <Border Margin="0,0,6,6" Padding="8,2" CornerRadius="9" Background="#24402A" Visibility="{Binding DesktopBadge}">
                                             <TextBlock FontSize="11" Foreground="#9BE08F" Text="On desktop" />
                                         </Border>
