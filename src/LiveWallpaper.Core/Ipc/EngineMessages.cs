@@ -10,6 +10,9 @@ namespace LiveWallpaper.Core.Ipc;
 [JsonDerivedType(typeof(UpdateRain), "rain")]
 [JsonDerivedType(typeof(UpdateGlass), "glass")]
 [JsonDerivedType(typeof(UpdateWater), "water")]
+[JsonDerivedType(typeof(UpdateWind), "wind")]
+[JsonDerivedType(typeof(UpdateLights), "lights")]
+[JsonDerivedType(typeof(UpdateSparkle), "sparkle")]
 [JsonDerivedType(typeof(UpdateRegions), "regions")]
 [JsonDerivedType(typeof(SetPaused), "pause")]
 [JsonDerivedType(typeof(SetPreferences), "prefs")]
@@ -27,6 +30,12 @@ public sealed record UpdateRain(Guid LibraryItemId, RainSettings Rain) : EngineR
 public sealed record UpdateGlass(Guid LibraryItemId, GlassSettings Glass) : EngineRequest;
 
 public sealed record UpdateWater(Guid LibraryItemId, WaterSettings Water) : EngineRequest;
+
+public sealed record UpdateWind(Guid LibraryItemId, WindSettings Wind) : EngineRequest;
+
+public sealed record UpdateLights(Guid LibraryItemId, LightsSettings Lights) : EngineRequest;
+
+public sealed record UpdateSparkle(Guid LibraryItemId, SparkleSettings Sparkle) : EngineRequest;
 
 public sealed record UpdateRegions(Guid LibraryItemId, EffectKind Effect, RegionSet Regions) : EngineRequest;
 
