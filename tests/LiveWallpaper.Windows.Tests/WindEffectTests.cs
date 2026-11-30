@@ -223,6 +223,41 @@ public sealed class WindEffectTests
     }
 
     [Fact]
+    public void Wind_OverlappingRegions_NoShearLineAtTheSeam()
+    {
+        WindowsOnly.Require();
+        // A tree and, drawn after it, grass over its lower part, both blowing left with the default arrow. At the grass's
+        // top edge (y = 0.6, inside the tree) the tree's small sway near its foot meets the grass's full sway.
+        var arrow = new RegionPoint(-0.12 * Target.Height / Target.Width, 0);
+        var regions = new RegionSet(
+            [Box(0.35, 0.1, 0.65, 0.8, arrow), Box(0.05, 0.6, 0.95, 0.95, arrow)], Invert: false, FeatherPct: 0);
+        var background = Render(null);
+        var window = Rectangle.FromLTRB((int)(0.4 * Target.Width), (int)(0.45 * Target.Height), (int)(0.6 * Target.Width), (int)(0.75 * Target.Height));
+
+        var worst = 0.0;
+        foreach (var seconds in new[] { 0.5, 0.9, 1.3 })
+        {
+            var pixels = Render(Windy, seconds, regions);
+            var previous = double.NaN;
+            for (var y = window.Top; y < window.Bottom; y++)
+            {
+                var shift = MeanStripeShift(background, pixels, Rectangle.FromLTRB(window.Left, y, window.Right, y + 1));
+                if (!double.IsNaN(previous))
+                {
+                    worst = Math.Max(worst, Math.Abs(shift - previous));
+                }
+                previous = shift;
+            }
+        }
+
+        // Every row of the stripes is the same, so a row's mean shift changes from row to row only with the sway. Blended,
+        // the sway changes at most 0.8 px per px at full Sway, gusts and rock (WindField.MaxSeamStepPx per 4 px cell), plus
+        // about 0.3 from the height weight's own ramp; 1.5 leaves room for resampling. A CPU model of the shader puts it
+        // near 0.35; the unblended field stepped about 4 px per row over the cell at the seam.
+        Assert.True(worst <= 1.5, $"the mean shift jumped {worst:F2} px between neighbouring rows");
+    }
+
+    [Fact]
     public void Wind_IsAnimated_OnlyWhenEnabledWithRegions()
     {
         WindowsOnly.Require();
@@ -247,7 +282,7 @@ public sealed class WindEffectTests
         using var gpu = GpuDevice.Create(useWarp: true);
         using var field = new WindTexture(gpu);
 
-        field.Update(new WindImage(3, 2, new float[3 * 2 * 4]));
+        field.Update(new WindImage(3, 2, new float[3 * 2 * 4], System.Numerics.Vector2.UnitX, 0));
 
         Assert.Equal(new Size(3, 2), field.PixelSize);
     }

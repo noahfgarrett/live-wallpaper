@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using LiveWallpaper.Core.Models;
 using LiveWallpaper.Core.Regions;
@@ -32,6 +33,8 @@ public sealed class WindEffect : IEffect
     private WindSettings _settings = new();
     private WindFrameConstants _constants;
     private double _imageHeightPx;
+    private Vector2 _travel = Vector2.UnitX;
+    private double _maxPeakPx;
     private bool _hasRegions;
 
     public WindEffect(GpuDevice gpu, uint seed)
@@ -71,6 +74,8 @@ public sealed class WindEffect : IEffect
         if (field is not null)
         {
             _field.Update(field);
+            _travel = field.Travel;
+            _maxPeakPx = field.MaxPeak;
         }
         Volatile.Write(ref _hasRegions, field is not null);
     }
@@ -88,7 +93,7 @@ public sealed class WindEffect : IEffect
         {
             return;
         }
-        WindFrameBuilder.Build(_clock, settings, inputs.ImageDestination, _imageHeightPx, targetPixels, _field.PixelSize, ref _constants);
+        WindFrameBuilder.Build(_clock, settings, inputs.ImageDestination, _imageHeightPx, targetPixels, _field.PixelSize, _travel, _maxPeakPx, ref _constants);
         var context = _gpu.Context;
         context.UpdateSubresource(in _constants, _frameBuffer);
         context.OMSetRenderTargets(target);

@@ -24,8 +24,11 @@ cbuffer WindFrame : register(b1)
     float windRockAmp;       // 76: rocking amplitude as a share of the peak
     float windBranchCell;    // 80: branch noise cell, pixels at 1080 p
     float windBranchSpread;  // 84: rock cycles of phase spread across branches
-    float windRockRefPx;     // 88: the default arrow's peak, in target pixels
-    float windPadding0;      // 92
+    float2 windTravel;       // 88: the unit direction gust fronts cross the scene in, one for every region
+    float windRockSlope;     // 96: how much the rock's spatial phase is slowed, in (0, 1]
+    float windPadding0;      // 100
+    float windPadding1;      // 104
+    float windPadding2;      // 108
 };
 
 Texture2D windMask : register(t1);
@@ -35,7 +38,9 @@ Texture2D windField : register(t2);
 static const float3 WindGustCyclesPerSecond = float3(396.0, 828.0, 169.0) / 3600.0;
 static const float3 WindGustWeights = float3(1.0, 0.6, 0.4);
 
-// The field at px: the arrow's direction (xy), the peak amplitude in target pixels (z) and the height weight (w).
+// The field at px: the sway vector, the arrow's direction times its peak amplitude in target pixels times the height
+// weight (xy); the same product as a length before arrows that point different ways cancel where regions blend (z); and
+// the height weight (w).
 float4 WindFieldAt(float2 px)
 {
     return windField.SampleLevel(linearClamp, px * windFieldUvPerPx, 0);
@@ -61,21 +66,25 @@ float2 WindOffset(float2 px)
     float2 dir = field.xy / len;
     float2 perp = float2(-dir.y, dir.x);
     float heightWeight = field.w;
+    // 1 inside a region; where regions whose arrows point different ways blend, the sway vector partly cancels and so
+    // does the flutter, so its sideways direction never flips with a visible jump.
+    float coherence = saturate(len / field.z);
 
-    // Gusts: the three sines, each delayed by the time a gust front takes to reach px along the arrow.
-    float delay = dot(px, dir) / max(windWaveSpeed, 1e-3);
+    // Gusts: the three sines, each delayed by the time a gust front takes to reach px. The fronts cross every region the
+    // same way (windTravel), so the phases are one smooth wave where regions with different arrows blend.
+    float delay = dot(px, windTravel) / max(windWaveSpeed, 1e-3);
     float3 phases = frac(float3(windPhase0, windPhase1, windPhase2) - WindGustCyclesPerSecond * delay);
     float swing = dot(WindGustWeights, sin(6.2831853 * phases)) / dot(WindGustWeights, float3(1.0, 1.0, 1.0));
     float gust = 0.5 + 0.5 * windGusts * swing;
     // Rock: the tree swings back and forth, the swing travelling with the gust front and put out of step from branch
-    // to branch by low-frequency noise; gusts rock it harder. Where the peak is longer than the default arrow's, the
-    // spatial phase slows by the same factor so the offset's gradient (amplitude times phase gradient) never grows past
-    // the default's, and the photo never folds; at the default and shorter arrows rockSlope is 1 and the rock is
-    // unchanged. It depends on the field alone, never a slider, so moving Sway never jumps the rock's phase.
+    // to branch by low-frequency noise; gusts rock it harder. When the field's largest peak is longer than the default
+    // arrow's, windRockSlope slows the spatial phase by the same factor so the offset's gradient (amplitude times phase
+    // gradient) never grows past the default's, and the photo never folds; at the default and shorter arrows it is 1 and
+    // the rock is unchanged. It is one value for the field, never a slider, so neither a blend nor moving Sway ever
+    // jumps the rock's phase.
     float branch = Noise(px / (windScale * windBranchCell));
-    float rockSlope = min(1.0, windRockRefPx / field.z);
-    float rock = sin(6.2831853 * frac(windRockPhase - rockSlope * windRockHz * delay + rockSlope * windBranchSpread * branch));
-    float sway = field.z * heightWeight * 2.0 * windSway * (0.35 + 0.65 * gust + windRockAmp * (0.4 + 0.6 * gust) * rock);
+    float rock = sin(6.2831853 * frac(windRockPhase - windRockSlope * windRockHz * delay + windRockSlope * windBranchSpread * branch));
+    float sway = len * 2.0 * windSway * (0.35 + 0.65 * gust + windRockAmp * (0.4 + 0.6 * gust) * rock);
 
     // Flutter: two phases of scrolling noise, cross-faded so neither phase's wrap shows.
     float2 q = px / (10.0 * windScale);
@@ -84,7 +93,7 @@ float2 WindOffset(float2 px)
     float blend = abs(2.0 * p0 - 1.0);
     float2 drift = float2(1.0, 0.43) * 5.0;
     float n = lerp(Noise(q + drift * p0), Noise(q + drift * p1 + float2(17.3, 5.1)), blend);
-    float flutter = windFlutter * 5.0 * windScale * heightWeight * (n - 0.5);
+    float flutter = windFlutter * 5.0 * windScale * heightWeight * coherence * (n - 0.5);
 
     return dir * sway + perp * flutter;
 }

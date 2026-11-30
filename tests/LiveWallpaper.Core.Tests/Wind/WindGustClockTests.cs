@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Numerics;
 using LiveWallpaper.Core.Models;
 using LiveWallpaper.Core.Wind;
 
@@ -187,7 +188,7 @@ public sealed class WindGustClockTests
         for (var i = 0; i < 30 * 24 * 3600; i++)
         {
             clock.Step(1, settings.GustsPct);
-            WindFrameBuilder.Build(clock, settings, new RectangleF(0, 0, 3840, 2160), 2160, new Size(3840, 2160), new Size(960, 540), ref constants);
+            WindFrameBuilder.Build(clock, settings, new RectangleF(0, 0, 3840, 2160), 2160, new Size(3840, 2160), new Size(960, 540), Vector2.UnitX, 0, ref constants);
         }
 
         // (float)phase can round up to exactly 1; the shader fracs the phases.
@@ -211,31 +212,55 @@ public sealed class WindGustClockTests
         var bounds = new RectangleF(0, 0, 1920, 1080);
         var size = new Size(1920, 1080);
         clock.Step(1000, 10);
-        WindFrameBuilder.Build(clock, new WindSettings(true, 50, 10, 50), bounds, bounds.Height, size, new Size(480, 270), ref constants);
+        WindFrameBuilder.Build(clock, new WindSettings(true, 50, 10, 50), bounds, bounds.Height, size, new Size(480, 270), Vector2.UnitX, 0, ref constants);
         var before = (constants.Phase0, constants.RockPhase);
 
         clock.Step(Dt, 90);
-        WindFrameBuilder.Build(clock, new WindSettings(true, 100, 90, 0), bounds, bounds.Height, size, new Size(480, 270), ref constants);
+        WindFrameBuilder.Build(clock, new WindSettings(true, 100, 90, 0), bounds, bounds.Height, size, new Size(480, 270), Vector2.UnitX, 0, ref constants);
 
         Assert.True(CircularDistance(before.Phase0, constants.Phase0) < 2 * Dt * 828 / 3600.0);
         Assert.True(CircularDistance(before.RockPhase, constants.RockPhase) < 2 * Dt * 2160 / 3600.0);
     }
 
     [Theory]
-    [InlineData(1080, 23.328)]
-    [InlineData(2000, 43.2)]
-    public void FrameBuilder_RockRefPx_IsTheDefaultArrowsPeak(double displayedImageHeight, float expected)
+    [InlineData(1080, 0, 1)]
+    [InlineData(1080, 23.328, 1)]
+    [InlineData(1080, 10, 1)]
+    [InlineData(1080, 46.656, 0.5)]
+    [InlineData(2000, 86.4, 0.5)]
+    public void FrameBuilder_RockSlope_SlowsTheRockOnlyPastTheDefaultArrowsPeak(double displayedImageHeight, double maxPeakPx, float expected)
     {
         var constants = new WindFrameConstants();
         var bounds = new RectangleF(0, 0, 1920, 1080);
 
-        // 0.12 (the default arrow) × 0.18 × the displayed image height, whatever the sliders say.
-        WindFrameBuilder.Build(new WindGustClock(1), new WindSettings(true, 0, 0, 0), bounds, displayedImageHeight, new Size(1920, 1080), new Size(480, 270), ref constants);
-        var calm = constants.RockRefPx;
-        WindFrameBuilder.Build(new WindGustClock(1), new WindSettings(true, 100, 100, 100), bounds, displayedImageHeight, new Size(1920, 1080), new Size(480, 270), ref constants);
+        // The default arrow's peak is 0.12 × 0.18 × the displayed image height (23.328 px at 1080).
+        WindFrameBuilder.Build(new WindGustClock(1), new WindSettings(true, 0, 0, 0), bounds, displayedImageHeight, new Size(1920, 1080), new Size(480, 270), Vector2.UnitX, maxPeakPx, ref constants);
 
-        Assert.Equal(expected, calm, 3);
-        Assert.Equal(calm, constants.RockRefPx);
+        Assert.Equal(expected, constants.RockSlope, 4);
+    }
+
+    [Fact]
+    public void FrameBuilder_RockSlope_IgnoresTheSliders()
+    {
+        var constants = new WindFrameConstants();
+        var bounds = new RectangleF(0, 0, 1920, 1080);
+
+        WindFrameBuilder.Build(new WindGustClock(1), new WindSettings(true, 0, 0, 0), bounds, 1080, new Size(1920, 1080), new Size(480, 270), Vector2.UnitX, 70, ref constants);
+        var calm = constants.RockSlope;
+        WindFrameBuilder.Build(new WindGustClock(1), new WindSettings(true, 100, 100, 100), bounds, 1080, new Size(1920, 1080), new Size(480, 270), Vector2.UnitX, 70, ref constants);
+
+        Assert.Equal(calm, constants.RockSlope);
+    }
+
+    [Fact]
+    public void FrameBuilder_Travel_IsTheFieldsTravel()
+    {
+        var constants = new WindFrameConstants();
+        var travel = Vector2.Normalize(new Vector2(-3, 1));
+
+        WindFrameBuilder.Build(new WindGustClock(1), new WindSettings(), new RectangleF(0, 0, 1920, 1080), 1080, new Size(1920, 1080), new Size(480, 270), travel, 0, ref constants);
+
+        Assert.Equal(travel, constants.Travel);
     }
 
     [Fact]
@@ -245,7 +270,7 @@ public sealed class WindGustClockTests
         var constants = new WindFrameConstants();
         clock.Step(123.456, 50);
 
-        WindFrameBuilder.Build(clock, new WindSettings(), new RectangleF(0, 0, 1920, 1080), 1080, new Size(1920, 1080), new Size(480, 270), ref constants);
+        WindFrameBuilder.Build(clock, new WindSettings(), new RectangleF(0, 0, 1920, 1080), 1080, new Size(1920, 1080), new Size(480, 270), Vector2.UnitX, 0, ref constants);
 
         Assert.Equal((float)clock.RockPhase, constants.RockPhase);
     }
@@ -255,7 +280,7 @@ public sealed class WindGustClockTests
     {
         var constants = new WindFrameConstants();
 
-        WindFrameBuilder.Build(new WindGustClock(1), new WindSettings(), new RectangleF(0, 0, 1920, 1080), 1080, new Size(1920, 1080), new Size(480, 270), ref constants);
+        WindFrameBuilder.Build(new WindGustClock(1), new WindSettings(), new RectangleF(0, 0, 1920, 1080), 1080, new Size(1920, 1080), new Size(480, 270), Vector2.UnitX, 0, ref constants);
 
         // 2160 whole cycles per 3600 s is 0.6 Hz.
         Assert.Equal((0.6f, 0.55f, 120f, 0.35f), (constants.RockHz, constants.RockAmp, constants.BranchCell, constants.BranchSpread));
@@ -269,7 +294,7 @@ public sealed class WindGustClockTests
     {
         var constants = new WindFrameConstants();
 
-        WindFrameBuilder.Build(new WindGustClock(1), new WindSettings(), new RectangleF(0, 0, 1920, 1080), imageHeight, new Size(1920, 1080), new Size(480, 270), ref constants);
+        WindFrameBuilder.Build(new WindGustClock(1), new WindSettings(), new RectangleF(0, 0, 1920, 1080), imageHeight, new Size(1920, 1080), new Size(480, 270), Vector2.UnitX, 0, ref constants);
 
         Assert.Equal(expectedPxPerSec, constants.WaveSpeed, 3);
     }
@@ -279,9 +304,9 @@ public sealed class WindGustClockTests
     {
         var constants = new WindFrameConstants();
 
-        WindFrameBuilder.Build(new WindGustClock(1), new WindSettings(), new RectangleF(10, 20, 1900, 1040), 2000, new Size(1920, 1080), new Size(480, 270), ref constants);
+        WindFrameBuilder.Build(new WindGustClock(1), new WindSettings(), new RectangleF(10, 20, 1900, 1040), 2000, new Size(1920, 1080), new Size(480, 270), Vector2.UnitX, 0, ref constants);
 
-        Assert.Equal(new System.Numerics.Vector4(10, 20, 1900, 1040), constants.ImageDest);
+        Assert.Equal(new Vector4(10, 20, 1900, 1040), constants.ImageDest);
     }
 
     [Fact]
@@ -308,7 +333,8 @@ public sealed class WindGustClockTests
     [InlineData(nameof(WindFrameConstants.RockAmp), 76)]
     [InlineData(nameof(WindFrameConstants.BranchCell), 80)]
     [InlineData(nameof(WindFrameConstants.BranchSpread), 84)]
-    [InlineData(nameof(WindFrameConstants.RockRefPx), 88)]
+    [InlineData(nameof(WindFrameConstants.Travel), 88)]
+    [InlineData(nameof(WindFrameConstants.RockSlope), 96)]
     public void FrameConstants_FieldOffsets_MatchTheShader(string field, int offset)
     {
         // WindMotion.hlsli's cbuffer WindFrame lists the same byte offsets; HLSL packing never lets a field straddle 16 bytes.
@@ -316,8 +342,8 @@ public sealed class WindGustClockTests
     }
 
     [Fact]
-    public void FrameConstants_Are96Bytes()
+    public void FrameConstants_Are112Bytes()
     {
-        Assert.Equal(96, System.Runtime.InteropServices.Marshal.SizeOf<WindFrameConstants>());
+        Assert.Equal(112, System.Runtime.InteropServices.Marshal.SizeOf<WindFrameConstants>());
     }
 }

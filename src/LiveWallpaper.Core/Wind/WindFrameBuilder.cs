@@ -50,12 +50,22 @@ public struct WindFrameConstants
     public float BranchSpread;
 
     /// <summary>
-    /// The default arrow's peak sway in target pixels (0.12 × WindField.AmplitudePerArrow × displayed image height). Where a
-    /// region's peak is larger, the shader slows the rock's spatial phase by RockRefPx / peak so a longer arrow swings
-    /// further without its offset folding; at the default arrow and shorter ones the rock is unchanged.
+    /// The unit direction, on screen, gust fronts travel in across every region (<see cref="WindImage.Travel"/>). One
+    /// direction for the whole field keeps the gust and rock phases one smooth wave where regions blend.
     /// </summary>
-    public float RockRefPx;
+    public Vector2 Travel;
+
+    /// <summary>
+    /// How much the rock's spatial phase is slowed, in (0, 1]: the default arrow's peak sway (0.12 ×
+    /// WindField.AmplitudePerArrow × displayed image height) over the field's largest peak, at most 1. The offset's
+    /// gradient is about the rock's amplitude times its spatial phase gradient, so a field with a longer arrow slows the
+    /// phase by the same factor and never folds; at the default arrow and shorter ones it is 1 and the rock is unchanged.
+    /// One value for the whole field, so the phase never varies with a blended peak.
+    /// </summary>
+    public float RockSlope;
     public float Padding0;
+    public float Padding1;
+    public float Padding2;
 }
 
 public static class WindFrameBuilder
@@ -64,8 +74,8 @@ public static class WindFrameBuilder
     private const double WaveSpeedAtReference = 300;
 
     // The rocking sway, tuned in the M6 spike (v2). Its spatial phase (the travel delay and the branch spread) sets the
-    // offset's sideways gradient. At the default arrow that stays far from folding at every slider setting; longer arrows
-    // slow the spatial phase by RockRefPx / peak in the shader, and WindField.Build caps steep arrows on short regions.
+    // offset's sideways gradient. At the default arrow that stays far from folding at every slider setting; a field with
+    // longer arrows slows the spatial phase by RockSlope, and WindField.Build caps steep arrows on short regions.
     // Raising BranchCell's frequency or BranchSpread brings folding back; check with a fold model first.
     private const double RockAmp = 0.55;
     private const double BranchCellAtReference = 120;
@@ -80,8 +90,10 @@ public static class WindFrameBuilder
     /// <param name="displayedImageHeightPx">The height of the whole displayed source image, in target pixels; it sets the wave speed.</param>
     /// <param name="target">The render target size, in pixels.</param>
     /// <param name="fieldSize">The wind field size, in cells.</param>
+    /// <param name="travel">The field's gust travel direction (<see cref="WindImage.Travel"/>).</param>
+    /// <param name="maxPeakPx">The field's largest peak sway, in target pixels (<see cref="WindImage.MaxPeak"/>).</param>
     /// <param name="result">Receives the constants.</param>
-    public static void Build(WindGustClock clock, WindSettings settings, RectangleF imageDestination, double displayedImageHeightPx, Size target, Size fieldSize, ref WindFrameConstants result)
+    public static void Build(WindGustClock clock, WindSettings settings, RectangleF imageDestination, double displayedImageHeightPx, Size target, Size fieldSize, Vector2 travel, double maxPeakPx, ref WindFrameConstants result)
     {
         result.ImageDest = new Vector4(imageDestination.X, imageDestination.Y, imageDestination.Width, imageDestination.Height);
         result.Resolution = new Vector2(target.Width, target.Height);
@@ -99,7 +111,9 @@ public static class WindFrameBuilder
         result.RockAmp = (float)RockAmp;
         result.BranchCell = (float)BranchCellAtReference;
         result.BranchSpread = (float)BranchSpread;
-        result.RockRefPx = (float)(DefaultArrowLength * WindField.AmplitudePerArrow * displayedImageHeightPx);
+        var defaultPeakPx = DefaultArrowLength * WindField.AmplitudePerArrow * displayedImageHeightPx;
+        result.RockSlope = maxPeakPx > defaultPeakPx ? (float)(defaultPeakPx / maxPeakPx) : 1f;
+        result.Travel = travel;
         result.FieldUvPerPx = new Vector2(
             (float)(1.0 / (WindField.Downscale * (double)Math.Max(1, fieldSize.Width))),
             (float)(1.0 / (WindField.Downscale * (double)Math.Max(1, fieldSize.Height))));
