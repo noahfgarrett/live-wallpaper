@@ -76,11 +76,12 @@ public sealed class SceneTests
         var lights = new LightsEffect(gpu, 7);
         lights.SetLights(new LightList([new Bulb(0.5f, 0.5f, 0.01f, 1, 1, 1, 1)]));
         scene.Effects.Add(lights);
-        // Task 7c: add SparkleEffect here, off, with regions.
+        scene.Effects.Add(new SparkleEffect(gpu, 7));
         scene.SetRegions(EffectKind.Glass, new RegionSet([RegionGeometry.CreateQuad()], Invert: false, FeatherPct: 0));
         scene.SetRegions(EffectKind.Water, new RegionSet([RegionGeometry.CreateQuad() with { Flow = EffectRules.DefaultFlow }], Invert: false, FeatherPct: 0));
         scene.SetRegions(EffectKind.Wind, new RegionSet([RegionGeometry.CreateQuad() with { Flow = EffectRules.DefaultFlow }], Invert: false, FeatherPct: 0));
         scene.SetRegions(EffectKind.Lights, new RegionSet([RegionGeometry.CreateQuad()], Invert: false, FeatherPct: 0));
+        scene.SetRegions(EffectKind.Sparkle, new RegionSet([RegionGeometry.CreateQuad()], Invert: false, FeatherPct: 0));
 
         for (var i = 1; i <= Frames; i++)
         {
@@ -225,8 +226,11 @@ public sealed class SceneTests
         var lights = new LightsEffect(gpu, 7);
         lights.Apply(new LightsSettings(Enabled: true));
         lights.SetLights(new LightList([new Bulb(0.5f, 0.5f, 0.01f, 1, 1, 1, 1)]));
+        var sparkle = new SparkleEffect(gpu, 7);
+        sparkle.Apply(new SparkleSettings(Enabled: true));
         scene.Effects.Add(wind);
         scene.Effects.Add(lights);
+        scene.Effects.Add(sparkle);
         scene.SetRegions(EffectKind.Wind, new RegionSet([RegionGeometry.CreateQuad() with { Flow = EffectRules.DefaultFlow }], Invert: false, FeatherPct: 0));
 
         scene.Update(new FrameTime(1.0 / 60, 1.0 / 60), Target);

@@ -54,6 +54,16 @@ public sealed class ShaderCompilerTests
         Assert.False(ShaderCompiler.Compile(LightsEffect.ShaderResource, entryPoint, profile).IsEmpty);
     }
 
+    [Theory]
+    [InlineData("VSMain", "vs_5_0")]
+    [InlineData("PSMain", "ps_5_0")]
+    public void Sparkle_Compiles(string entryPoint, string profile)
+    {
+        WindowsOnly.Require();
+
+        Assert.False(ShaderCompiler.Compile(SparkleEffect.ShaderResource, entryPoint, profile).IsEmpty);
+    }
+
     [Fact]
     public void ResolveIncludes_TwoIncludes_InlinesBothInOrder()
     {
