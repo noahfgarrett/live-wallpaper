@@ -316,8 +316,9 @@ public sealed class RegionEditor
     /// </summary>
     /// <returns>
     /// <see cref="GrabOutcome.Unchanged"/>, with no undo step, when the regions don't change: the grab is only
-    /// specks, a removal misses, every new piece is over the region limit, a drag is in progress, editing is
-    /// off, or the mode is <see cref="RegionEditMode.Plane"/>.
+    /// specks, a removal misses, a drag is in progress, editing is off, or the mode is <see cref="RegionEditMode.Plane"/>.
+    /// <see cref="GrabOutcome.RegionLimitReached"/>, also with no undo step, when nothing changed because every
+    /// new piece was over the region limit.
     /// </returns>
     public GrabOutcome ApplyGrab(WandGrabRequest request)
     {
@@ -330,7 +331,7 @@ public sealed class RegionEditor
         var next = _working with { Regions = edit.Regions };
         if (next.Equals(_working))
         {
-            return new GrabOutcome.Unchanged();
+            return edit.HitRegionLimit ? new GrabOutcome.RegionLimitReached() : new GrabOutcome.Unchanged();
         }
         _working = next;
         SelectedRegion = edit.Selected;

@@ -305,14 +305,19 @@ public sealed class RegionEditorGrabTests
     }
 
     [Fact]
-    public void GrabAtTheRegionLimitTouchingNothing_IsUnchanged()
+    public void GrabAtTheRegionLimitTouchingNothing_ReportsTheLimitAndChangesNothing()
     {
         var squares = Enumerable.Range(0, 16).Select(i => Square(0.02 + (i * 0.06), 0.02, 0.05 + (i * 0.06), 0.06)).ToArray();
         var editor = Editor(RegionEditMode.Free, squares);
+        editor.SetFeather(2, commit: true);
+        var before = editor.State;
 
         var outcome = editor.ApplyGrab(Add(Disc(256, 400, 30), AtPx(256, 400)));
 
-        Assert.IsType<GrabOutcome.Unchanged>(outcome);
+        Assert.IsType<GrabOutcome.RegionLimitReached>(outcome);
+        Assert.Equal(before, editor.State);
+        // Only the soft-edge step is there to undo: the grab added none.
+        editor.Undo();
         Assert.False(editor.CanUndo);
     }
 

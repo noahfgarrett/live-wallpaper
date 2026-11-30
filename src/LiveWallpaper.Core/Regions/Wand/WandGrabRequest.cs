@@ -18,6 +18,13 @@ public abstract record GrabOutcome
     /// <summary>The regions did not change and no undo step was added.</summary>
     public sealed record Unchanged : GrabOutcome;
 
+    /// <summary>
+    /// The grab only had pieces that each needed a new region, and <see cref="RegionSet.MaxRegions"/> regions
+    /// already exist: nothing changed and no undo step was added, but the editor still says
+    /// "That would need more than 16 regions; the smallest pieces were left out."
+    /// </summary>
+    public sealed record RegionLimitReached : GrabOutcome;
+
     /// <summary>The regions changed, as one undo step.</summary>
     /// <param name="WasFullySimplified">
     /// A changed outline could not keep the user's corners and was re-simplified from the grabbed pixels;
