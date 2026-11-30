@@ -8,8 +8,10 @@ namespace LiveWallpaper.Core.Tests.Regions.Wand;
 /// <summary>
 /// The wand's speed budget on a full-size work image: one click (flood, shaping, outline) within 100 ms and one
 /// brush-sample flood within 16 ms in Release. CI machines vary, so the tests allow 3× that. Each case is run
-/// once to warm up, then five times; the median counts.
+/// once to warm up, then five times; the median counts. They run alone (<see cref="WandSpeedCollection"/>) so other
+/// test classes don't compete for the CPU.
 /// </summary>
+[Collection(WandSpeedCollection.Name)]
 public sealed class WandSpeedTests(ITestOutputHelper output)
 {
 #if DEBUG
@@ -239,4 +241,11 @@ public sealed class WandSpeedTests(ITestOutputHelper output)
         // The flood took the blob, about π × 450² pixels.
         Assert.InRange(stroke?.Grab.Count ?? 0, 550_000, 720_000);
     }
+}
+
+/// <summary>Timing tests that run with no other test in parallel.</summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class WandSpeedCollection
+{
+    public const string Name = "Wand speed";
 }
