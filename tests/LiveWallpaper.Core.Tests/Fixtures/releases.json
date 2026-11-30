@@ -1,0 +1,154 @@
+[
+  {
+    "tag_name": "v9.0.0",
+    "name": "draft",
+    "draft": true,
+    "prerelease": false,
+    "html_url": "https://github.com/noahfgarrett/live-wallpaper/releases/tag/v9.0.0",
+    "assets": [
+      {
+        "name": "LiveWallpaper-win-x64-v9.0.0.zip",
+        "size": 1000,
+        "digest": "sha256:abababababababababababababababababababababababababababababababab",
+        "browser_download_url": "https://github.com/noahfgarrett/live-wallpaper/releases/download/v9.0.0/LiveWallpaper-win-x64-v9.0.0.zip",
+        "content_type": "application/zip",
+        "state": "uploaded"
+      }
+    ],
+    "id": 1,
+    "body": "notes"
+  },
+  {
+    "tag_name": "nightly",
+    "name": "nightly",
+    "draft": false,
+    "prerelease": true,
+    "html_url": "https://github.com/noahfgarrett/live-wallpaper/releases/tag/nightly",
+    "assets": [
+      {
+        "name": "LiveWallpaper-win-x64-nightly.zip",
+        "size": 1000,
+        "digest": "sha256:abababababababababababababababababababababababababababababababab",
+        "browser_download_url": "https://github.com/noahfgarrett/live-wallpaper/releases/download/nightly/LiveWallpaper-win-x64-nightly.zip",
+        "content_type": "application/zip",
+        "state": "uploaded"
+      }
+    ],
+    "id": 1,
+    "body": "notes"
+  },
+  {
+    "assets": [
+      {
+        "browser_download_url": "https://github.com/noahfgarrett/live-wallpaper/releases/download/v0.4.1-m5/LiveWallpaper-win-x64-v0.4.1-m5.zip",
+        "digest": "sha256:0975324f6417de54f148e22bb5e5dc34deac8d25ce82b86361d59acd77271e31",
+        "name": "LiveWallpaper-win-x64-v0.4.1-m5.zip",
+        "size": 67369919,
+        "content_type": "application/zip",
+        "state": "uploaded"
+      }
+    ],
+    "draft": false,
+    "html_url": "https://github.com/noahfgarrett/live-wallpaper/releases/tag/v0.4.1-m5",
+    "name": "v0.4.1-m5: sharp, zoomable editor preview (untested)",
+    "prerelease": true,
+    "tag_name": "v0.4.1-m5",
+    "id": 1,
+    "body": "notes"
+  },
+  {
+    "assets": [
+      {
+        "browser_download_url": "https://github.com/noahfgarrett/live-wallpaper/releases/download/v0.4.0-m5/LiveWallpaper-win-x64-v0.4.0-m5.zip",
+        "digest": "sha256:94fa3b4f25ab863bbece35379c7844453b390229cce645c513a49bf2b6fd62e8",
+        "name": "LiveWallpaper-win-x64-v0.4.0-m5.zip",
+        "size": 67359128,
+        "content_type": "application/zip",
+        "state": "uploaded"
+      }
+    ],
+    "draft": false,
+    "html_url": "https://github.com/noahfgarrett/live-wallpaper/releases/tag/v0.4.0-m5",
+    "name": "v0.4.0-m5: rain, rain on glass and flowing water (untested)",
+    "prerelease": true,
+    "tag_name": "v0.4.0-m5",
+    "id": 1,
+    "body": "notes"
+  },
+  {
+    "assets": [
+      {
+        "browser_download_url": "https://github.com/noahfgarrett/live-wallpaper/releases/download/v0.3.1-m4/LiveWallpaper-win-x64-v0.3.1-m4.zip",
+        "digest": "sha256:12281559673653e94d611592018d70bde7050c9e7c559cf0f8d540e6927d460b",
+        "name": "LiveWallpaper-win-x64-v0.3.1-m4.zip",
+        "size": 67248723,
+        "content_type": "application/zip",
+        "state": "uploaded"
+      }
+    ],
+    "draft": false,
+    "html_url": "https://github.com/noahfgarrett/live-wallpaper/releases/tag/v0.3.1-m4",
+    "name": "v0.3.1-m4: effect regions, replaces older engines (untested)",
+    "prerelease": true,
+    "tag_name": "v0.3.1-m4",
+    "id": 1,
+    "body": "notes"
+  },
+  {
+    "assets": [
+      {
+        "browser_download_url": "https://github.com/noahfgarrett/live-wallpaper/releases/download/v0.3.0-m4/LiveWallpaper-win-x64-v0.3.0-m4.zip",
+        "digest": "sha256:688719c0ccf536b64e730327a998a5dcd80ec19fb4b2475bd764a2d0dcfbbc9c",
+        "name": "LiveWallpaper-win-x64-v0.3.0-m4.zip",
+        "size": 67246299,
+        "content_type": "application/zip",
+        "state": "uploaded"
+      }
+    ],
+    "draft": false,
+    "html_url": "https://github.com/noahfgarrett/live-wallpaper/releases/tag/v0.3.0-m4",
+    "name": "v0.3.0-m4: effect regions (untested)",
+    "prerelease": true,
+    "tag_name": "v0.3.0-m4",
+    "id": 1,
+    "body": "notes"
+  },
+  {
+    "assets": [
+      {
+        "browser_download_url": "https://github.com/noahfgarrett/live-wallpaper/releases/download/v0.2.0-m3/LiveWallpaper-win-x64-v0.2.0-m3.zip",
+        "digest": "sha256:984b0d7ceda7e61451b236d90514d51595fb55a505972aac2fb8eccef333fd97",
+        "name": "LiveWallpaper-win-x64-v0.2.0-m3.zip",
+        "size": 67210570,
+        "content_type": "application/zip",
+        "state": "uploaded"
+      }
+    ],
+    "draft": false,
+    "html_url": "https://github.com/noahfgarrett/live-wallpaper/releases/tag/v0.2.0-m3",
+    "name": "v0.2.0-m3: the app with live snow (untested)",
+    "prerelease": true,
+    "tag_name": "v0.2.0-m3",
+    "id": 1,
+    "body": "notes"
+  },
+  {
+    "assets": [
+      {
+        "browser_download_url": "https://github.com/noahfgarrett/live-wallpaper/releases/download/v0.1.0-m1/LiveWallpaper-win-x64-v0.1.0-m1.zip",
+        "digest": "sha256:d3c00e81196da51a90f9b1921e500cecc6b9a062bd5cfe061cfabde1c7f9e829",
+        "name": "LiveWallpaper-win-x64-v0.1.0-m1.zip",
+        "size": 32793648,
+        "content_type": "application/zip",
+        "state": "uploaded"
+      }
+    ],
+    "draft": false,
+    "html_url": "https://github.com/noahfgarrett/live-wallpaper/releases/tag/v0.1.0-m1",
+    "name": "v0.1.0-m1: Milestone 1 test build (untested)",
+    "prerelease": true,
+    "tag_name": "v0.1.0-m1",
+    "id": 1,
+    "body": "notes"
+  }
+]
