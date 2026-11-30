@@ -370,34 +370,14 @@ public static class OutlineMerge
         // `changed` must have at least one pixel.
         public static ChangedZone Around(PixelMask changed, int radius)
         {
-            var (left, top, right, bottom) = (changed.Width, changed.Height, -1, -1);
-            for (var y = 0; y < changed.Height; y++)
-            {
-                for (var x = 0; x < changed.Width; x++)
-                {
-                    if (changed[x, y])
-                    {
-                        left = Math.Min(left, x);
-                        right = Math.Max(right, x);
-                        top = Math.Min(top, y);
-                        bottom = Math.Max(bottom, y);
-                    }
-                }
-            }
-            left = Math.Max(0, left - radius);
-            top = Math.Max(0, top - radius);
-            right = Math.Min(changed.Width - 1, right + radius);
-            bottom = Math.Min(changed.Height - 1, bottom + radius);
-
-            var window = new PixelMask(right - left + 1, bottom - top + 1);
-            for (var y = 0; y < window.Height; y++)
-            {
-                for (var x = 0; x < window.Width; x++)
-                {
-                    window[x, y] = changed[left + x, top + y];
-                }
-            }
-            return new ChangedZone(window.Dilate(radius), left, top, changed.Width, changed.Height);
+            var bounds = changed.Bounds() ?? throw new ArgumentException("The changed mask has no pixels.", nameof(changed));
+            var window = new PixelRect(
+                Math.Max(0, bounds.Left - radius),
+                Math.Max(0, bounds.Top - radius),
+                Math.Min(changed.Width, bounds.Right + radius),
+                Math.Min(changed.Height, bounds.Bottom + radius));
+            var grown = PixelMask.Placed(changed, 0, 0, window).Dilate(radius);
+            return new ChangedZone(grown, window.Left, window.Top, changed.Width, changed.Height);
         }
 
         // Whether the pixel containing the point (clamped to the image) is in the zone.

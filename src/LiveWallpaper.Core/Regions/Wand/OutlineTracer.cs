@@ -21,7 +21,7 @@ public static class OutlineTracer
     /// <exception cref="ArgumentException">The mask is empty.</exception>
     public static IReadOnlyList<RegionPoint> Trace(PixelMask piece)
     {
-        var (startX, startY) = FirstPixel(piece)
+        var (startX, startY) = piece.FirstSet()
             ?? throw new ArgumentException("The piece has no pixels to trace.", nameof(piece));
 
         // The first pixel in raster order has nothing above or to its left, so its top-left corner is
@@ -146,21 +146,6 @@ public static class OutlineTracer
             }
         }
         return true;
-    }
-
-    private static (int X, int Y)? FirstPixel(PixelMask piece)
-    {
-        for (var y = 0; y < piece.Height; y++)
-        {
-            for (var x = 0; x < piece.Width; x++)
-            {
-                if (piece[x, y])
-                {
-                    return (x, y);
-                }
-            }
-        }
-        return null;
     }
 
     private static RegionPoint Corner(int x, int y, PixelMask piece) =>

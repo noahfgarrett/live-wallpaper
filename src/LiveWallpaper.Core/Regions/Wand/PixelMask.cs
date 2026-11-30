@@ -158,6 +158,85 @@ public sealed class PixelMask
         return false;
     }
 
+    /// <summary>Adds the pixels <paramref name="from"/> (inclusive) to <paramref name="to"/> (exclusive) on row <paramref name="y"/>, none of which may be set yet.</summary>
+    internal void SetRun(int y, int from, int to)
+    {
+        _bits.AsSpan((y * Width) + from, to - from).Fill(1);
+        _count += to - from;
+    }
+
+    /// <summary>The smallest rectangle holding every set pixel, or null when the mask is empty.</summary>
+    internal PixelRect? Bounds()
+    {
+        if (_count == 0)
+        {
+            return null;
+        }
+        var bits = _bits.AsSpan();
+        var top = bits.IndexOfAnyExcept((byte)0) / Width;
+        var bottom = (bits.LastIndexOfAnyExcept((byte)0) / Width) + 1;
+        var left = Width;
+        var right = 0;
+        for (var y = top; y < bottom; y++)
+        {
+            var row = bits.Slice(y * Width, Width);
+            var first = row.IndexOfAnyExcept((byte)0);
+            if (first >= 0)
+            {
+                left = Math.Min(left, first);
+                right = Math.Max(right, row.LastIndexOfAnyExcept((byte)0) + 1);
+            }
+        }
+        return new PixelRect(left, top, right, bottom);
+    }
+
+    /// <summary>The first set pixel in raster order (top row first, then left to right), or null when the mask is empty.</summary>
+    internal (int X, int Y)? FirstSet()
+    {
+        var index = _bits.AsSpan().IndexOfAnyExcept((byte)0);
+        return index < 0 ? null : (index % Width, index / Width);
+    }
+
+    /// <summary>How many pixels the two masks share.</summary>
+    internal int CountShared(PixelMask other)
+    {
+        RequireSameSize(other);
+        var shared = 0;
+        for (var i = 0; i < _bits.Length; i++)
+        {
+            shared += _bits[i] & other._bits[i];
+        }
+        return shared;
+    }
+
+    /// <summary>
+    /// A <paramref name="window"/>-sized mask holding the pixels of <paramref name="source"/> that fall inside the
+    /// window, where the source's top-left pixel sits at (<paramref name="sourceLeft"/>, <paramref name="sourceTop"/>)
+    /// on the grid the window is given on.
+    /// </summary>
+    internal static PixelMask Placed(PixelMask source, int sourceLeft, int sourceTop, PixelRect window)
+    {
+        var placed = new PixelMask(window.Right - window.Left, window.Bottom - window.Top);
+        var left = Math.Max(sourceLeft, window.Left);
+        var right = Math.Min(sourceLeft + source.Width, window.Right);
+        var top = Math.Max(sourceTop, window.Top);
+        var bottom = Math.Min(sourceTop + source.Height, window.Bottom);
+        if (left >= right || top >= bottom)
+        {
+            return placed;
+        }
+        var rowLength = right - left;
+        var count = 0;
+        for (var y = top; y < bottom; y++)
+        {
+            var from = source._bits.AsSpan(((y - sourceTop) * source.Width) + left - sourceLeft, rowLength);
+            from.CopyTo(placed._bits.AsSpan(((y - window.Top) * placed.Width) + left - window.Left, rowLength));
+            count += from.Count((byte)1);
+        }
+        placed._count = count;
+        return placed;
+    }
+
     /// <summary>Grows the mask by a disc of the given radius.</summary>
     public PixelMask Dilate(int radius) => Morph(radius, isDilate: true, isOutsideSet: false);
 
@@ -177,7 +256,7 @@ public sealed class PixelMask
     public IReadOnlyList<PixelMask> Pieces(int minPixels)
     {
         var labels = new int[_bits.Length];
-        var queue = new int[_bits.Length];
+        var stack = new Stack<int>();
         var pieces = new List<(PixelMask Piece, int Start)>();
         var nextLabel = 0;
 
@@ -189,7 +268,7 @@ public sealed class PixelMask
             }
 
             nextLabel++;
-            var (size, left, top, right, bottom) = LabelComponent(start, nextLabel, labels, queue);
+            var (size, left, top, right, bottom) = LabelComponent(start, nextLabel, labels, stack);
             if (size >= minPixels)
             {
                 pieces.Add((FilledPiece(labels, nextLabel, left, top, right, bottom), start));
@@ -208,45 +287,70 @@ public sealed class PixelMask
         return [.. kept.Select(static k => k.Piece)];
     }
 
-    private (int Size, int Left, int Top, int Right, int Bottom) LabelComponent(int start, int label, int[] labels, int[] queue)
+    // Labels the 8-connected component through `start` by scanline fill: each popped seed labels its whole row
+    // run, then queues one seed per unlabelled run touching it (corners included) on the rows above and below.
+    private (int Size, int Left, int Top, int Right, int Bottom) LabelComponent(int start, int label, int[] labels, Stack<int> stack)
     {
-        var head = 0;
-        var tail = 0;
-        queue[tail++] = start;
-        labels[start] = label;
+        var size = 0;
         var left = Width;
         var top = Height;
         var right = -1;
         var bottom = -1;
+        stack.Push(start);
 
-        while (head < tail)
+        while (stack.Count > 0)
         {
-            var index = queue[head++];
-            var x = index % Width;
+            var index = stack.Pop();
+            if (labels[index] != 0)
+            {
+                continue;
+            }
             var y = index / Width;
-            left = Math.Min(left, x);
-            right = Math.Max(right, x);
+            var rowStart = y * Width;
+            var runLeft = index - rowStart;
+            while (runLeft > 0 && IsUnlabelled(rowStart + runLeft - 1, labels))
+            {
+                runLeft--;
+            }
+            var runRight = index - rowStart + 1;
+            while (runRight < Width && IsUnlabelled(rowStart + runRight, labels))
+            {
+                runRight++;
+            }
+            labels.AsSpan(rowStart + runLeft, runRight - runLeft).Fill(label);
+            size += runRight - runLeft;
+            left = Math.Min(left, runLeft);
+            right = Math.Max(right, runRight - 1);
             top = Math.Min(top, y);
             bottom = Math.Max(bottom, y);
 
-            for (var ny = Math.Max(0, y - 1); ny <= Math.Min(Height - 1, y + 1); ny++)
+            var touchLeft = Math.Max(0, runLeft - 1);
+            var touchRight = Math.Min(Width, runRight + 1);
+            for (var ny = y - 1; ny <= y + 1; ny += 2)
             {
-                for (var nx = Math.Max(0, x - 1); nx <= Math.Min(Width - 1, x + 1); nx++)
+                if (ny < 0 || ny >= Height)
                 {
-                    var neighbour = (ny * Width) + nx;
-                    if (_bits[neighbour] != 0 && labels[neighbour] == 0)
+                    continue;
+                }
+                var isInRun = false;
+                for (var nx = touchLeft; nx < touchRight; nx++)
+                {
+                    var isUnlabelled = IsUnlabelled((ny * Width) + nx, labels);
+                    if (isUnlabelled && !isInRun)
                     {
-                        labels[neighbour] = label;
-                        queue[tail++] = neighbour;
+                        stack.Push((ny * Width) + nx);
                     }
+                    isInRun = isUnlabelled;
                 }
             }
         }
-        return (tail, left, top, right, bottom);
+        return (size, left, top, right, bottom);
     }
 
-    // Floods the background (everything not in this component) from the bounding box's border,
-    // 4-connected because the component itself is 8-connected. Whatever the flood misses is the piece plus its holes.
+    private bool IsUnlabelled(int index, int[] labels) => _bits[index] != 0 && labels[index] == 0;
+
+    // Floods the background (everything not in this component) from the bounding box's border, 4-connected
+    // because the component itself is 8-connected, by scanline fill. Whatever the flood misses is the piece plus its holes.
     private PixelMask FilledPiece(int[] labels, int label, int left, int top, int right, int bottom)
     {
         var boxWidth = right - left + 1;
@@ -255,51 +359,76 @@ public sealed class PixelMask
         var paddedHeight = boxHeight + 2;
         var outside = new bool[paddedWidth * paddedHeight];
         var stack = new Stack<int>();
-        outside[0] = true;
         stack.Push(0);
 
         while (stack.Count > 0)
         {
             var index = stack.Pop();
-            var px = index % paddedWidth;
+            if (!IsOpen(index))
+            {
+                continue;
+            }
             var py = index / paddedWidth;
-            TryVisit(px - 1, py);
-            TryVisit(px + 1, py);
-            TryVisit(px, py - 1);
-            TryVisit(px, py + 1);
+            var rowStart = py * paddedWidth;
+            var runLeft = index - rowStart;
+            while (runLeft > 0 && IsOpen(rowStart + runLeft - 1))
+            {
+                runLeft--;
+            }
+            var runRight = index - rowStart + 1;
+            while (runRight < paddedWidth && IsOpen(rowStart + runRight))
+            {
+                runRight++;
+            }
+            outside.AsSpan(rowStart + runLeft, runRight - runLeft).Fill(true);
+
+            for (var ny = py - 1; ny <= py + 1; ny += 2)
+            {
+                if (ny < 0 || ny >= paddedHeight)
+                {
+                    continue;
+                }
+                var isInRun = false;
+                for (var nx = runLeft; nx < runRight; nx++)
+                {
+                    var isOpen = IsOpen((ny * paddedWidth) + nx);
+                    if (isOpen && !isInRun)
+                    {
+                        stack.Push((ny * paddedWidth) + nx);
+                    }
+                    isInRun = isOpen;
+                }
+            }
         }
 
         var piece = new PixelMask(Width, Height);
+        var count = 0;
         for (var py = 1; py <= boxHeight; py++)
         {
+            var row = ((top + py - 1) * Width) + left;
             for (var px = 1; px <= boxWidth; px++)
             {
                 if (!outside[(py * paddedWidth) + px])
                 {
-                    piece[left + px - 1, top + py - 1] = true;
+                    piece._bits[row + px - 1] = 1;
+                    count++;
                 }
             }
         }
+        piece._count = count;
         return piece;
 
-        void TryVisit(int px, int py)
+        // Background not reached yet: outside the box, or in it but not this component.
+        bool IsOpen(int paddedIndex)
         {
-            if (px < 0 || py < 0 || px >= paddedWidth || py >= paddedHeight)
-            {
-                return;
-            }
-            var paddedIndex = (py * paddedWidth) + px;
             if (outside[paddedIndex])
             {
-                return;
+                return false;
             }
-            var inBox = px >= 1 && py >= 1 && px <= boxWidth && py <= boxHeight;
-            if (inBox && labels[((top + py - 1) * Width) + left + px - 1] == label)
-            {
-                return;
-            }
-            outside[paddedIndex] = true;
-            stack.Push(paddedIndex);
+            var px = paddedIndex % paddedWidth;
+            var py = paddedIndex / paddedWidth;
+            var isInBox = px >= 1 && py >= 1 && px <= boxWidth && py <= boxHeight;
+            return !isInBox || labels[((top + py - 1) * Width) + left + px - 1] != label;
         }
     }
 
@@ -318,14 +447,16 @@ public sealed class PixelMask
             halfWidths[dy + radius] = (int)Math.Floor(Math.Sqrt((radius * radius) - (dy * dy)));
         }
 
-        // Per-row prefix sums make "any / all set in x-h..x+h" an O(1) lookup.
+        // A summed-area table makes "how many set in this rectangle" an O(1) lookup.
         var stride = Width + 1;
-        var prefix = new int[stride * Height];
+        var table = new int[stride * (Height + 1)];
         for (var y = 0; y < Height; y++)
         {
+            var rowSum = 0;
             for (var x = 0; x < Width; x++)
             {
-                prefix[(y * stride) + x + 1] = prefix[(y * stride) + x] + _bits[(y * Width) + x];
+                rowSum += _bits[(y * Width) + x];
+                table[((y + 1) * stride) + x + 1] = table[(y * stride) + x + 1] + rowSum;
             }
         }
 
@@ -333,9 +464,14 @@ public sealed class PixelMask
         var count = 0;
         for (var y = 0; y < Height; y++)
         {
+            var top = Math.Max(0, y - radius);
+            var bottom = Math.Min(Height - 1, y + radius);
+            var isSquareRowsInside = y - radius >= 0 && y + radius < Height;
             for (var x = 0; x < Width; x++)
             {
-                if (DiscHolds(prefix, stride, halfWidths, radius, x, y, isDilate, isOutsideSet))
+                if (SquareDecides(table, stride, radius, x, y, top, bottom, isSquareRowsInside, isDilate, isOutsideSet) is { } decided
+                    ? decided
+                    : DiscHolds(table, stride, halfWidths, radius, x, y, isDilate, isOutsideSet))
                 {
                     result._bits[(y * Width) + x] = 1;
                     count++;
@@ -346,8 +482,35 @@ public sealed class PixelMask
         return result;
     }
 
+    // The disc fits in the (2r + 1)² square around the pixel and contains the pixel itself and the square's four
+    // edge midpoints, so the pixel and the square often settle the answer without walking the disc's rows:
+    // dilate is true when the pixel is set and false when the square is empty; erode is false when the pixel is
+    // empty (or, with the border counting as empty, when the square leaves the grid) and true when the square,
+    // clipped to the grid, is full. Null when only the disc can tell.
+    private bool? SquareDecides(int[] table, int stride, int radius, int x, int y, int top, int bottom, bool isSquareRowsInside, bool isDilate, bool isOutsideSet)
+    {
+        var isSet = _bits[(y * Width) + x] != 0;
+        if (isDilate == isSet)
+        {
+            return isSet;
+        }
+        if (!isDilate && !isOutsideSet && (!isSquareRowsInside || x - radius < 0 || x + radius >= Width))
+        {
+            return false;
+        }
+        var left = Math.Max(0, x - radius);
+        var right = Math.Min(Width - 1, x + radius);
+        var inSquare = table[((bottom + 1) * stride) + right + 1] - table[(top * stride) + right + 1]
+            - table[((bottom + 1) * stride) + left] + table[(top * stride) + left];
+        if (isDilate)
+        {
+            return inSquare == 0 ? false : null;
+        }
+        return inSquare == (right - left + 1) * (bottom - top + 1) ? true : null;
+    }
+
     // Dilate: some pixel under the disc is set. Erode: every cell of the disc is set; cells outside the grid count as empty, or as set when isOutsideSet.
-    private bool DiscHolds(int[] prefix, int stride, int[] halfWidths, int radius, int x, int y, bool isDilate, bool isOutsideSet)
+    private bool DiscHolds(int[] table, int stride, int[] halfWidths, int radius, int x, int y, bool isDilate, bool isOutsideSet)
     {
         for (var dy = -radius; dy <= radius; dy++)
         {
@@ -359,7 +522,7 @@ public sealed class PixelMask
 
             if (isDilate)
             {
-                if (isRowInside && SetInRow(prefix, stride, sy, Math.Max(0, from), Math.Min(Width - 1, to)) > 0)
+                if (isRowInside && SetInRow(table, stride, sy, Math.Max(0, from), Math.Min(Width - 1, to)) > 0)
                 {
                     return true;
                 }
@@ -368,12 +531,12 @@ public sealed class PixelMask
             {
                 var clampedFrom = Math.Max(0, from);
                 var clampedTo = Math.Min(Width - 1, to);
-                if (isRowInside && SetInRow(prefix, stride, sy, clampedFrom, clampedTo) != (clampedTo - clampedFrom + 1))
+                if (isRowInside && SetInRow(table, stride, sy, clampedFrom, clampedTo) != (clampedTo - clampedFrom + 1))
                 {
                     return false;
                 }
             }
-            else if (!isRowInside || from < 0 || to >= Width || SetInRow(prefix, stride, sy, from, to) != (to - from + 1))
+            else if (!isRowInside || from < 0 || to >= Width || SetInRow(table, stride, sy, from, to) != (to - from + 1))
             {
                 return false;
             }
@@ -381,8 +544,10 @@ public sealed class PixelMask
         return !isDilate;
     }
 
-    private static int SetInRow(int[] prefix, int stride, int row, int from, int to) =>
-        from > to ? 0 : prefix[(row * stride) + to + 1] - prefix[(row * stride) + from];
+    private static int SetInRow(int[] table, int stride, int row, int from, int to) =>
+        from > to
+            ? 0
+            : table[((row + 1) * stride) + to + 1] - table[(row * stride) + to + 1] - table[((row + 1) * stride) + from] + table[(row * stride) + from];
 
     private void RequireSameSize(PixelMask other)
     {

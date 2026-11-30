@@ -72,46 +72,66 @@ public static class WandGrab
         var right = Math.Min(image.Width, limit.Right);
         var bottom = Math.Min(image.Height, limit.Bottom);
 
+        // Scanline fill: claim the whole run of claimable pixels through each seed, then queue one seed per run
+        // of claimable pixels on the rows above and below that touches it, corners included (8-connected).
+        var width = image.Width;
         var stack = new Stack<int>();
-        if (TryClaim(image, seed, threshold, into, x, y))
-        {
-            stack.Push((y * image.Width) + x);
-        }
-
+        stack.Push((y * width) + x);
         while (stack.Count > 0)
         {
             var index = stack.Pop();
-            var cx = index % image.Width;
-            var cy = index / image.Width;
-            for (var ny = Math.Max(top, cy - 1); ny <= Math.Min(bottom - 1, cy + 1); ny++)
+            var cx = index % width;
+            var cy = index / width;
+            if (!IsClaimable(image, seed, threshold, into, cx, cy))
             {
-                for (var nx = Math.Max(left, cx - 1); nx <= Math.Min(right - 1, cx + 1); nx++)
+                continue;
+            }
+            var runLeft = cx;
+            while (runLeft > left && IsClaimable(image, seed, threshold, into, runLeft - 1, cy))
+            {
+                runLeft--;
+            }
+            var runRight = cx + 1;
+            while (runRight < right && IsClaimable(image, seed, threshold, into, runRight, cy))
+            {
+                runRight++;
+            }
+            into.SetRun(cy, runLeft, runRight);
+
+            var touchLeft = Math.Max(left, runLeft - 1);
+            var touchRight = Math.Min(right, runRight + 1);
+            for (var ny = cy - 1; ny <= cy + 1; ny += 2)
+            {
+                if (ny < top || ny >= bottom)
                 {
-                    if (TryClaim(image, seed, threshold, into, nx, ny))
+                    continue;
+                }
+                var isInRun = false;
+                for (var nx = touchLeft; nx < touchRight; nx++)
+                {
+                    var isClaimable = IsClaimable(image, seed, threshold, into, nx, ny);
+                    if (isClaimable && !isInRun)
                     {
-                        stack.Push((ny * image.Width) + nx);
+                        stack.Push((ny * width) + nx);
                     }
+                    isInRun = isClaimable;
                 }
             }
         }
     }
 
-    private static bool TryClaim(WandImage image, (byte B, byte G, byte R) seed, int threshold, PixelMask into, int x, int y)
+    // Not grabbed yet, and within the threshold of the seed colour on every channel.
+    private static bool IsClaimable(WandImage image, (byte B, byte G, byte R) seed, int threshold, PixelMask into, int x, int y)
     {
         if (into[x, y])
         {
             return false;
         }
         var i = ((y * image.Width) + x) * 4;
-        var diff = Math.Max(
-            Math.Abs(image.Bgra[i] - seed.B),
-            Math.Max(Math.Abs(image.Bgra[i + 1] - seed.G), Math.Abs(image.Bgra[i + 2] - seed.R)));
-        if (diff > threshold)
-        {
-            return false;
-        }
-        into[x, y] = true;
-        return true;
+        var bgra = image.Bgra;
+        return Math.Abs(bgra[i] - seed.B) <= threshold
+            && Math.Abs(bgra[i + 1] - seed.G) <= threshold
+            && Math.Abs(bgra[i + 2] - seed.R) <= threshold;
     }
 
     private static byte Mean(long sum, int n) => (byte)((sum + (n / 2)) / n);

@@ -47,7 +47,7 @@ internal sealed class GrabShaper
     public static GrabShaper? Prepare(WandGrabRequest request)
     {
         var grab = request.Grab;
-        if (BoundsOf(grab) is not { } bounds)
+        if (grab.Bounds() is not { } bounds)
         {
             return null;
         }
@@ -89,7 +89,7 @@ internal sealed class GrabShaper
         }
 
         // Not null: `kept` contains the first piece, which has at least minPixels ≥ 1 pixels.
-        var keptBounds = BoundsOf(kept) ?? throw new InvalidOperationException("A kept piece has no pixels.");
+        var keptBounds = kept.Bounds() ?? throw new InvalidOperationException("A kept piece has no pixels.");
         var keptWindow = new PixelRect(
             window.Left + keptBounds.Left, window.Top + keptBounds.Top, window.Left + keptBounds.Right, window.Top + keptBounds.Bottom);
         return new GrabShaper(
@@ -142,9 +142,10 @@ internal sealed class GrabShaper
     {
         var raster = Raster(region);
         var nearWindow = _nearGrab.Window;
-        // Closing is exact on the near window when the window it runs on reaches twice the radius further.
-        var closeWindow = Pad(nearWindow, (2 * _closingRadius) + 1);
-        var window = Union(BoundsOf(region), closeWindow);
+        // Every pixel the result can have: the region's, an adding grab's, and gap closing's additions, which
+        // lie within one radius of those.
+        var reach = isRemove ? BoundsOf(region) : Union(BoundsOf(region), _grab.Window);
+        var window = Pad(reach, _closingRadius + 1);
         var old = Place(new WindowPiece(raster, WholeImage), window);
         var grab = Place(_grab, window);
 
@@ -157,14 +158,21 @@ internal sealed class GrabShaper
         {
             combined.UnionWith(grab);
         }
-        var closed = Place(new WindowPiece(combined, window), closeWindow).Close(_closingRadius);
-        for (var y = nearWindow.Top; y < nearWindow.Bottom; y++)
+        if (combined.Bounds() is { } combinedBounds
+            && Intersect(nearWindow, Pad(Offset(combinedBounds, window), _closingRadius)) is { } additions)
         {
-            for (var x = nearWindow.Left; x < nearWindow.Right; x++)
+            // Closing adds nothing farther than one radius from the pixels, and is exact where the window it
+            // runs on reaches twice the radius further (or to the image's edge).
+            var closeWindow = Pad(additions, (2 * _closingRadius) + 1);
+            var closed = Place(new WindowPiece(combined, window), closeWindow).Close(_closingRadius);
+            for (var y = additions.Top; y < additions.Bottom; y++)
             {
-                if (closed[x - closeWindow.Left, y - closeWindow.Top] && _nearGrab.Mask[x - nearWindow.Left, y - nearWindow.Top])
+                for (var x = additions.Left; x < additions.Right; x++)
                 {
-                    combined[x - window.Left, y - window.Top] = true;
+                    if (closed[x - closeWindow.Left, y - closeWindow.Top] && _nearGrab.Mask[x - nearWindow.Left, y - nearWindow.Top])
+                    {
+                        combined[x - window.Left, y - window.Top] = true;
+                    }
                 }
             }
         }
@@ -261,31 +269,12 @@ internal sealed class GrabShaper
 
     private PixelRect Pad(PixelRect r, int by) => Pad(r, by, _width, _height);
 
-    private static PixelRect? BoundsOf(PixelMask mask)
-    {
-        if (mask.Count == 0)
-        {
-            return null;
-        }
-        var (left, top, right, bottom) = (mask.Width, mask.Height, 0, 0);
-        for (var y = 0; y < mask.Height; y++)
-        {
-            for (var x = 0; x < mask.Width; x++)
-            {
-                if (mask[x, y])
-                {
-                    left = Math.Min(left, x);
-                    right = Math.Max(right, x + 1);
-                    top = Math.Min(top, y);
-                    bottom = Math.Max(bottom, y + 1);
-                }
-            }
-        }
-        return new PixelRect(left, top, right, bottom);
-    }
-
     private static PixelRect Pad(PixelRect r, int by, int width, int height) =>
         new(Math.Max(0, r.Left - by), Math.Max(0, r.Top - by), Math.Min(width, r.Right + by), Math.Min(height, r.Bottom + by));
+
+    // A rectangle on a window's grid moved onto the image's.
+    private static PixelRect Offset(PixelRect local, PixelRect window) =>
+        new(local.Left + window.Left, local.Top + window.Top, local.Right + window.Left, local.Bottom + window.Top);
 
     private static PixelRect Union(PixelRect a, PixelRect b) =>
         new(Math.Min(a.Left, b.Left), Math.Min(a.Top, b.Top), Math.Max(a.Right, b.Right), Math.Max(a.Bottom, b.Bottom));
@@ -297,39 +286,8 @@ internal sealed class GrabShaper
     }
 
     // A window-sized mask holding the piece's pixels that fall inside the window.
-    private static PixelMask Place(WindowPiece piece, PixelRect window)
-    {
-        var placed = new PixelMask(window.Right - window.Left, window.Bottom - window.Top);
-        if (Intersect(piece.Window, window) is not { } area)
-        {
-            return placed;
-        }
-        for (var y = area.Top; y < area.Bottom; y++)
-        {
-            for (var x = area.Left; x < area.Right; x++)
-            {
-                if (piece.Mask[x - piece.Window.Left, y - piece.Window.Top])
-                {
-                    placed[x - window.Left, y - window.Top] = true;
-                }
-            }
-        }
-        return placed;
-    }
+    private static PixelMask Place(WindowPiece piece, PixelRect window) =>
+        PixelMask.Placed(piece.Mask, piece.Window.Left, piece.Window.Top, window);
 
-    private static int SharedPixels(PixelMask a, PixelMask b)
-    {
-        var shared = 0;
-        for (var y = 0; y < a.Height; y++)
-        {
-            for (var x = 0; x < a.Width; x++)
-            {
-                if (a[x, y] && b[x, y])
-                {
-                    shared++;
-                }
-            }
-        }
-        return shared;
-    }
+    private static int SharedPixels(PixelMask a, PixelMask b) => a.CountShared(b);
 }
