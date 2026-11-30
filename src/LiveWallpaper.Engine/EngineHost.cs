@@ -304,6 +304,8 @@ public sealed class EngineHost
                     FrameRate = prefs.FrameRate,
                     DefaultScaling = prefs.DefaultScaling,
                     KeepRunningWhenAppCloses = prefs.KeepRunningWhenAppCloses,
+                    CheckForUpdatesOnOpen = prefs.CheckForUpdatesOnOpen,
+                    SkipTestBuilds = prefs.SkipTestBuilds,
                 };
                 _store.Save(_settings);
                 return new Ok();

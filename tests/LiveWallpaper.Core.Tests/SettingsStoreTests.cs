@@ -137,4 +137,64 @@ public sealed class SettingsStoreTests : IDisposable
 
         Assert.True(File.Exists(Path.Combine(_dir.Path, "a", "b", "settings.json")));
     }
+
+    [Fact]
+    public void Load_FileWithoutUpdateFields_UsesDefaults()
+    {
+        WriteRaw("""{ "schemaVersion": 2, "monitors": [ { "monitorId": "M", "libraryItemId": "11111111-1111-1111-1111-111111111111", "scaling": "fit" } ], "frameRate": "fps30" }""");
+
+        var result = _store.Load();
+
+        Assert.Equal(SettingsLoadOutcome.Loaded, result.Outcome);
+        Assert.False(result.Settings.CheckForUpdatesOnOpen);
+        Assert.False(result.Settings.SkipTestBuilds);
+        Assert.Single(result.Settings.Monitors);
+    }
+
+    [Fact]
+    public void SaveThenLoad_RoundTripsUpdateFields()
+    {
+        _store.Save(new AppSettings { CheckForUpdatesOnOpen = true, SkipTestBuilds = true });
+
+        var loaded = _store.Load().Settings;
+
+        Assert.True(loaded.CheckForUpdatesOnOpen);
+        Assert.True(loaded.SkipTestBuilds);
+    }
+
+    [Fact]
+    public void ReadOnly_ReturnsSavedSettings()
+    {
+        _store.Save(new AppSettings { CheckForUpdatesOnOpen = true, FrameRate = FrameRateMode.Fps30 });
+
+        var settings = _store.ReadOnly();
+
+        Assert.True(settings.CheckForUpdatesOnOpen);
+        Assert.Equal(FrameRateMode.Fps30, settings.FrameRate);
+    }
+
+    [Theory]
+    [InlineData("{ not json")]
+    [InlineData("""{ "schemaVersion": 99 }""")]
+    [InlineData("null")]
+    public void ReadOnly_BadFile_ReturnsDefaultsAndLeavesFileAlone(string json)
+    {
+        WriteRaw(json);
+
+        var settings = _store.ReadOnly();
+
+        Assert.False(settings.SkipTestBuilds);
+        Assert.False(settings.CheckForUpdatesOnOpen);
+        Assert.Equal(json, File.ReadAllText(_dir.File("settings.json")));
+        Assert.Single(Directory.GetFiles(_dir.Path));
+    }
+
+    [Fact]
+    public void ReadOnly_MissingFile_ReturnsDefaultsAndCreatesNothing()
+    {
+        var settings = _store.ReadOnly();
+
+        Assert.False(settings.SkipTestBuilds);
+        Assert.Empty(Directory.GetFiles(_dir.Path));
+    }
 }

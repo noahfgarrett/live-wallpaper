@@ -41,6 +41,29 @@ public sealed class SettingsStore(string filePath, TimeProvider timeProvider)
         }
     }
 
+    /// <summary>
+    /// The saved settings, or the defaults when the file is missing, unreadable or invalid. Never moves, renames or writes
+    /// anything: the engine is the only writer, and this is for the app when the engine isn't running.
+    /// </summary>
+    public AppSettings ReadOnly()
+    {
+        try
+        {
+            using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var settings = JsonSerializer.Deserialize(stream, CoreJsonContext.Default.AppSettings);
+            if (settings is null)
+            {
+                return new AppSettings();
+            }
+            Validate(settings);
+            return settings;
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            return new AppSettings();
+        }
+    }
+
     private static void Validate(AppSettings settings)
     {
         if (settings.SchemaVersion != AppSettings.CurrentSchemaVersion

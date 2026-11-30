@@ -60,7 +60,26 @@
                 </ListBox>
             </DockPanel>
 
-            <ContentControl x:Name="PageHost" Grid.Column="1" Margin="8,0,20,16" />
+            <DockPanel Grid.Column="1" Margin="8,0,20,16">
+                <Border
+                    x:Name="UpdateBanner"
+                    DockPanel.Dock="Top"
+                    Margin="0,0,0,12"
+                    Padding="16,10"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource AccentFillColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Visibility="Collapsed">
+                    <DockPanel>
+                        <ui:Button DockPanel.Dock="Right" Margin="8,0,0,0" Appearance="Transparent" Click="OnDismissUpdateBanner" Icon="{ui:SymbolIcon Dismiss16}" ToolTip="Dismiss" />
+                        <ui:Button DockPanel.Dock="Right" Margin="12,0,0,0" Appearance="Primary" Click="OnViewUpdate" Content="View" />
+                        <ui:SymbolIcon DockPanel.Dock="Left" Margin="0,0,12,0" Symbol="ArrowDownload24" />
+                        <TextBlock x:Name="UpdateBannerText" VerticalAlignment="Center" TextWrapping="Wrap" />
+                    </DockPanel>
+                </Border>
+                <ContentControl x:Name="PageHost" />
+            </DockPanel>
         </Grid>
     </Grid>
 </ui:FluentWindow>

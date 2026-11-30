@@ -23,7 +23,7 @@ public sealed class IpcTests
         new UpdateGlass(Guid.NewGuid(), new GlassSettings()),
         new UpdateWater(Guid.NewGuid(), new WaterSettings()),
         new SetPaused(true),
-        new SetPreferences(FrameRateMode.Adaptive, WallpaperScaling.Center, false),
+        new SetPreferences(FrameRateMode.Adaptive, WallpaperScaling.Center, false, CheckForUpdatesOnOpen: true, SkipTestBuilds: true),
         new GetStatus(),
         new Reload(),
         new Shutdown(),
@@ -74,6 +74,15 @@ public sealed class IpcTests
 
         Assert.True(EngineProtocol.NeedsReplacement(old));
         Assert.False(EngineProtocol.NeedsReplacement(old with { ProtocolVersion = EngineProtocol.Current }));
+    }
+
+    [Fact]
+    public void NeedsReplacement_TrueForProtocol1_WhichLacksUpdatePreferences()
+    {
+        var protocol1 = new EngineStatus(false, 0, 0, 0, 0, [], new AppSettings(), null, ProtocolVersion: 1);
+
+        Assert.Equal(2, EngineProtocol.Current);
+        Assert.True(EngineProtocol.NeedsReplacement(protocol1));
     }
 
     [Fact]

@@ -58,6 +58,43 @@
                     </StackPanel>
                 </DockPanel>
             </ui:Card>
+
+            <TextBlock Style="{StaticResource SectionLabel}" Text="Updates" />
+            <ui:Card>
+                <StackPanel>
+                    <DockPanel>
+                        <ui:Button x:Name="CheckButton" DockPanel.Dock="Right" Click="OnCheckForUpdates" Content="Check for updates" Icon="{ui:SymbolIcon ArrowSync24}" />
+                        <TextBlock x:Name="VersionText" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <TextBlock x:Name="UpdateStatus" Margin="0,8,0,0" Style="{StaticResource HelpText}" Visibility="Collapsed" />
+                    <StackPanel x:Name="OfferActions" Margin="0,10,0,0" Orientation="Horizontal" Visibility="Collapsed">
+                        <ui:Button x:Name="UpdateButton" Appearance="Primary" Click="OnUpdate" Content="Update" Icon="{ui:SymbolIcon ArrowDownload24}" />
+                        <ui:Button Margin="8,0,0,0" Appearance="Transparent" Click="OnReleaseNotes" Content="Release notes" Icon="{ui:SymbolIcon Open24}" />
+                    </StackPanel>
+                    <DockPanel x:Name="DownloadRow" Margin="0,10,0,0" Visibility="Collapsed">
+                        <ui:Button x:Name="CancelButton" DockPanel.Dock="Right" Margin="12,0,0,0" Click="OnCancelUpdate" Content="Cancel" />
+                        <ProgressBar x:Name="DownloadProgress" Height="4" VerticalAlignment="Center" Maximum="1" />
+                    </DockPanel>
+                </StackPanel>
+            </ui:Card>
+            <ui:Card Margin="0,8,0,0">
+                <DockPanel>
+                    <ui:ToggleSwitch x:Name="CheckOnOpen" DockPanel.Dock="Right" Checked="OnPreferenceChanged" Unchecked="OnPreferenceChanged" />
+                    <StackPanel>
+                        <TextBlock Text="Check when the app opens" />
+                        <TextBlock Style="{StaticResource HelpText}" Text="Looks for a newer build each time you open this window." />
+                    </StackPanel>
+                </DockPanel>
+            </ui:Card>
+            <ui:Card Margin="0,8,0,0">
+                <DockPanel>
+                    <ui:ToggleSwitch x:Name="GetTestBuilds" DockPanel.Dock="Right" Checked="OnPreferenceChanged" Unchecked="OnPreferenceChanged" />
+                    <StackPanel>
+                        <TextBlock Text="Get test builds" />
+                        <TextBlock Style="{StaticResource HelpText}" Text="Also offers pre-releases, which haven't been tested yet." />
+                    </StackPanel>
+                </DockPanel>
+            </ui:Card>
             <TextBlock x:Name="ErrorText" Margin="0,12,0,0" Foreground="#FF998A" TextWrapping="Wrap" />
         </StackPanel>
     </ScrollViewer>

@@ -4,8 +4,12 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using LiveWallpaper.App.Services;
 using LiveWallpaper.App.Views;
+using LiveWallpaper.Core;
+using LiveWallpaper.Core.Diagnostics;
 using LiveWallpaper.Core.Ipc;
 using LiveWallpaper.Core.Models;
+using LiveWallpaper.Core.Settings;
+using LiveWallpaper.Core.Updates;
 
 namespace LiveWallpaper.App;
 
@@ -15,6 +19,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private static readonly Brush StoppedBrush = new SolidColorBrush(Color.FromRgb(0xFF, 0x99, 0x8A));
 
     private readonly EngineConnection _engine;
+    private readonly UpdateService _updates;
+    private readonly ReleaseVersion? _finishingUpdate;
     private readonly LibraryService _library = new();
     private readonly LibraryView _libraryView;
     private readonly SettingsView _settingsView;
@@ -26,12 +32,18 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
     private bool _isEngineOutdated;
     private EngineStart _lastStart = EngineStart.Running;
 
-    public MainWindow(EngineConnection engine, AppPage startPage)
+    /// <param name="engine">The connection to the wallpaper engine.</param>
+    /// <param name="startPage">The page to open first.</param>
+    /// <param name="updates">Checks for and installs updates.</param>
+    /// <param name="finishingUpdate">The version an in-place update just installed, when this start finishes it.</param>
+    public MainWindow(EngineConnection engine, AppPage startPage, UpdateService updates, ReleaseVersion? finishingUpdate)
     {
         InitializeComponent();
         _engine = engine;
+        _updates = updates;
+        _finishingUpdate = finishingUpdate;
         _libraryView = new LibraryView(this, engine, _library);
-        _settingsView = new SettingsView(engine);
+        _settingsView = new SettingsView(engine, updates, SetUpdating);
         _performanceView = new PerformanceView(engine);
         Navigation.SelectedItem = startPage switch
         {
@@ -44,6 +56,8 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         {
             await StartEngineAsync();
             _statusTimer.Start();
+            FinishUpdateIfInstalled();
+            await CheckForUpdatesOnOpenAsync();
         };
     }
 
@@ -100,6 +114,48 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
         StatusChanged?.Invoke(this, LastStatus);
     }
 
+    /// <summary>While an update installs, the engine is stopped: keep the user from navigating somewhere that would restart it.</summary>
+    public void SetUpdating(bool isUpdating) => Navigation.IsEnabled = !isUpdating;
+
+    /// <summary>The new build's engine is running, so the backup of the previous build can go (spec 2026-11-20 §5.6).</summary>
+    private void FinishUpdateIfInstalled()
+    {
+        if (_finishingUpdate is not { } version || _lastStart != EngineStart.Running)
+        {
+            return;
+        }
+        if (_updates.CreateSwap().Finish())
+        {
+            Log.Info("update", $"event=finished version={version}");
+            _settingsView.ShowUpdated(version);
+        }
+    }
+
+    /// <summary>The opt-in check when the app opens. Failures are only logged; nothing is shown.</summary>
+    private async Task CheckForUpdatesOnOpenAsync()
+    {
+        var settings = LastStatus?.Settings ?? new SettingsStore(AppPaths.SettingsFile, TimeProvider.System).ReadOnly();
+        if (!settings.CheckForUpdatesOnOpen || _finishingUpdate is not null)
+        {
+            return;
+        }
+        if (await _updates.CheckAsync(!settings.SkipTestBuilds, CancellationToken.None) is UpdateCheck.Available available)
+        {
+            UpdateBannerText.Text = $"Live Wallpaper {available.Offer.Version} is available.";
+            UpdateBanner.Visibility = System.Windows.Visibility.Visible;
+            _settingsView.ShowOffer(available.Offer);
+        }
+    }
+
+    private void OnViewUpdate(object sender, System.Windows.RoutedEventArgs e)
+    {
+        UpdateBanner.Visibility = System.Windows.Visibility.Collapsed;
+        Navigation.SelectedItem = NavSettings;
+    }
+
+    private void OnDismissUpdateBanner(object sender, System.Windows.RoutedEventArgs e) =>
+        UpdateBanner.Visibility = System.Windows.Visibility.Collapsed;
+
     public void ShowEditor(LibraryItem item)
     {
         _editor?.Close();
@@ -115,6 +171,12 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     protected override void OnClosing(CancelEventArgs e)
     {
+        if (_updates.IsInstalling && !_updates.IsRestarting)
+        {
+            // The files are being swapped; closing now would leave the folder for the next start to undo.
+            e.Cancel = true;
+            return;
+        }
         base.OnClosing(e);
         _statusTimer.Stop();
         _editor?.Close();

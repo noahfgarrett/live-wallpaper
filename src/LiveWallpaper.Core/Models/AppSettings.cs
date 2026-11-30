@@ -22,4 +22,13 @@ public sealed record AppSettings
     public WallpaperScaling DefaultScaling { get; init; } = WallpaperScaling.Fill;
 
     public bool KeepRunningWhenAppCloses { get; init; } = true;
+
+    /// <summary>Check GitHub for a newer build whenever the app opens. Off by default: no network traffic the user didn't ask for.</summary>
+    public bool CheckForUpdatesOnOpen { get; init; }
+
+    /// <summary>
+    /// Don't offer pre-releases as updates. Off by default, because every release so far is a pre-release. It is stored this way
+    /// round because the JSON source generator sets a property missing from the file to false, not to its initializer.
+    /// </summary>
+    public bool SkipTestBuilds { get; init; }
 }
