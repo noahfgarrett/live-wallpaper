@@ -12,8 +12,14 @@ public sealed class WindGustClock
     /// <summary>The period the clock wraps at, in seconds.</summary>
     public const double PeriodSeconds = 3600;
 
-    /// <summary>The seconds one flutter cycle takes: 1800 whole cycles per period.</summary>
-    public const double FlutterSeconds = 2;
+    /// <summary>The seconds one flutter cycle takes: 3000 whole cycles per period.</summary>
+    public const double FlutterSeconds = 1.2;
+
+    /// <summary>
+    /// Whole rocking cycles per period: 0.6 Hz, the back-and-forth of a tree in the wind. Tuned in the M6 spike (v2, after
+    /// "super subtle"): the gust sines alone only lean the tree.
+    /// </summary>
+    public const int RockCyclesPerPeriod = 2160;
 
     /// <summary>
     /// Whole cycles per period: 0.11, 0.23 and 0.047 Hz (periods of about 9, 4 and 21 s), rounded (396, 828, 169.2).
@@ -25,7 +31,7 @@ public sealed class WindGustClock
     public const double MaxCyclesPerSecond = 828 / PeriodSeconds;
 
     /// <summary>PeriodSeconds / FlutterSeconds.</summary>
-    private const int FlutterCyclesPerPeriod = 1800;
+    private const int FlutterCyclesPerPeriod = 3000;
 
     private static readonly double[] s_weights = [1, 0.6, 0.4];
     private readonly double[] _seedPhases = new double[3];
@@ -46,8 +52,11 @@ public sealed class WindGustClock
     public double Phase1 { get; private set; }
     public double Phase2 { get; private set; }
 
-    /// <summary>The flutter phase in [0, 1), one cycle per <see cref="FlutterSeconds"/>: <c>frac(1800 * frac(t / PeriodSeconds))</c>.</summary>
+    /// <summary>The flutter phase in [0, 1), one cycle per <see cref="FlutterSeconds"/>: <c>frac(3000 * frac(t / PeriodSeconds))</c>.</summary>
     public double FlutterPhase { get; private set; }
+
+    /// <summary>The rock phase in [0, 1), <see cref="RockCyclesPerPeriod"/> cycles per period: <c>frac(2160 * frac(t / PeriodSeconds))</c>.</summary>
+    public double RockPhase { get; private set; }
 
     /// <summary>
     /// The gust value at a travel delay of zero: 0.5 plus the three-sine swing scaled by <paramref name="gusts"/> in [0, 1].
@@ -77,6 +86,7 @@ public sealed class WindGustClock
         Phase1 = Wrap((CyclesPerPeriod[1] * _period) + _seedPhases[1]);
         Phase2 = Wrap((CyclesPerPeriod[2] * _period) + _seedPhases[2]);
         FlutterPhase = Wrap(FlutterCyclesPerPeriod * _period);
+        RockPhase = Wrap(RockCyclesPerPeriod * _period);
     }
 
     private static double Wrap(double value)

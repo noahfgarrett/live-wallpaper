@@ -130,7 +130,7 @@ The bead is placed so it stays inside its cell.
 
 **Field** (Core `WindField.Build`, one cell per 4 × 4 target pixels, sampled at cell centres):
 - Channels: the arrow's unit direction on screen (`dir`), the peak amplitude in target pixels, and the height weight `hw = h^1.5`, where `h = clamp((regionBottom − y) / (regionBottom − regionTop), 0, 1)` in the region's on-screen bounding box.
-- `peak = |(flow.x × imageAspect, flow.y)| × 0.12† × displayed image height`. The default arrow (0.12) gives a 15.6 px peak on a 1080 px image. The design started at 0.08, but only the gust part of the sway (`0.65 × Δg`) is visible as motion, so 0.08 gave about 3 px of tip swing; 0.12 gives about 5 px, with a top speed of about 2 px/s.
+- `peak = |(flow.x × imageAspect, flow.y)| × 0.18† × displayed image height`. The default arrow (0.12) gives a 23.3 px peak on a 1080 px image. The design started at 0.08: with only the gust part of the sway (`0.65 × Δg`) moving, that gave about 3 px of tip swing, and the spike's first tune (0.12, about 5 px at about 2 px/s) still read as "super subtle". 0.18 with the rock (below) swings the tip of a default tree about ±9 px at Sway 50, with a top speed of about 34 px/s.
 - Cells outside every region are zero; where regions overlap, the last region wins.
 
 **Gusts** (Core `WindGustClock`, kept in double as a fraction of P):
@@ -139,17 +139,20 @@ The bead is placed so it stays inside its cell.
 - `g(delay) = 0.5 + 0.5 × gusts × Σ aᵢ sin(2π · frac(phaseᵢ − Nᵢ/P × delay)) / Σ aᵢ`, with `gusts = GustsPct / 100`. Gusts 0 holds g at 0.5.
 - **Travel:** `delay = (px · dir) / waveSpeed`, with `waveSpeed = 300† px/s × displayed image height / 1080` (Core `WindFrameConstants.WaveSpeed`). A gust front crosses the scene along the arrow instead of moving every tree in lockstep.
 
-**Flutter phase:** one cycle per 2 s, quantized to 1800 cycles per P: `flutterPhase = frac(1800 × frac(t / P))` (Core `WindGustClock.FlutterPhase`).
+**Rock phase:** the tree swings back and forth at 0.6 Hz†, quantized to **2160** cycles per P: `rockPhase = frac(2160 × frac(t / P))` (Core `WindGustClock.RockPhase`, unseeded). The shader gets `rockHz = 2160 / P` in `WindFrameConstants.RockHz`.
+
+**Flutter phase:** one cycle per 1.2 s†, quantized to 3000 cycles per P: `flutterPhase = frac(3000 × frac(t / P))` (Core `WindGustClock.FlutterPhase`).
 
 **Shader**, for each pixel `px` with field `(dir, peak, hw)`:
 - `swayMul = 2 × sway`, with `sway = SwayPct / 100` (×1 at the default 50, ×2 at 100).
-- `swayPx = peak × hw × swayMul × (0.35 + 0.65 × g(delay))`.
+- **Rock**† (a v2 spike addition, after "super subtle"): `branch = Noise(px / (scale × 120†))` and `rock = sin(2π · frac(rockPhase − rockHz × delay + 0.35† × branch))`. The swing travels with the gust front (the same `delay`), and the low-frequency branch noise (120 px cells at 1080 p) puts neighbouring branches up to 0.35 of a cycle out of step. `branchCell` and `branchSpread` keep the offset's gradient below about 0.4 px per px at Sway 50, so neighbouring pixels never fold over each other; don't raise them. Core passes `rockAmp`, `branchCell` and `branchSpread` in `WindFrameConstants`.
+- `swayPx = peak × hw × swayMul × (0.35 + 0.65 × g(delay) + 0.55† × (0.4 + 0.6 × g(delay)) × rock)`: the rock is 0.55 of the peak (`rockAmp`), and gusts rock harder.
 - **Flutter**†, a two-phase cross-fade of scrolling noise:
-  - `q = px / (6 × scale)`, `p0 = flutterPhase`, `p1 = frac(p0 + 0.5)`, and the cross-fade weight `blend = |2·p0 − 1|`.
-  - `drift = (1, 0.43) × 5`: 5 noise cells per 2 s cycle, a calm rustle.
+  - `q = px / (10 × scale)` (needle clumps, not pixel noise), `p0 = flutterPhase`, `p1 = frac(p0 + 0.5)`, and the cross-fade weight `blend = |2·p0 − 1|`.
+  - `drift = (1, 0.43) × 5`: 5 noise cells per 1.2 s cycle.
   - `n0 = Noise(q + drift·p0)` and `n1 = Noise(q + drift·p1 + (17.3, 5.1))`. The offset makes the two phases differ.
   - `n = lerp(n0, n1, blend)`.
-  - `flutterPx = flutter × 3 px × scale × hw × (n − 0.5)`, with `flutter = FlutterPct / 100`. That is ±0.6 px at the default Flutter 40 and ±1.5 px at 100; the design's 1.2 px couldn't be seen.
+  - `flutterPx = flutter × 5 px × scale × hw × (n − 0.5)`, with `flutter = FlutterPct / 100`. That is ±1 px at the default Flutter 40 and ±2.5 px at 100; the design's 1.2 px couldn't be seen.
   - Noise is Water's value noise.
 - `offset = dir × swayPx + perp × flutterPx`, with `perp = (−dir.y, dir.x)`.
 - **Weight:** `weight = smoothstep(0, 0.05, hw) × smoothstep(0.5, 1, mask(px))`. The mask is 0.5 on the polygon edge, so the remap pins the content there and fades the displacement in over the inner half of the feather.

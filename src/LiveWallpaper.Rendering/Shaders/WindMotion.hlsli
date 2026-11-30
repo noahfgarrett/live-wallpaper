@@ -18,9 +18,13 @@ cbuffer WindFrame : register(b1)
     float windFlutter;       // 48
     float windScale;         // 52: target height / 1080
     float windWaveSpeed;     // 56: target pixels per second
-    float windPadding0;      // 60
+    float windRockPhase;     // 60: rock phase in cycles, frac(2160 * frac(t / P))
     float2 windFieldUvPerPx; // 64
-    float2 windPadding1;     // 72
+    float windRockHz;        // 72: rock cycles per second (2160 / 3600)
+    float windRockAmp;       // 76: rocking amplitude as a share of the peak
+    float windBranchCell;    // 80: branch noise cell, pixels at 1080 p
+    float windBranchSpread;  // 84: rock cycles of phase spread across branches
+    float2 windPadding0;     // 88
 };
 
 Texture2D windMask : register(t1);
@@ -62,16 +66,20 @@ float2 WindOffset(float2 px)
     float3 phases = frac(float3(windPhase0, windPhase1, windPhase2) - WindGustCyclesPerSecond * delay);
     float swing = dot(WindGustWeights, sin(6.2831853 * phases)) / dot(WindGustWeights, float3(1.0, 1.0, 1.0));
     float gust = 0.5 + 0.5 * windGusts * swing;
-    float sway = field.z * heightWeight * 2.0 * windSway * (0.35 + 0.65 * gust);
+    // Rock: the tree swings back and forth, the swing travelling with the gust front and put out of step from branch
+    // to branch by low-frequency noise; gusts rock it harder.
+    float branch = Noise(px / (windScale * windBranchCell));
+    float rock = sin(6.2831853 * frac(windRockPhase - windRockHz * delay + windBranchSpread * branch));
+    float sway = field.z * heightWeight * 2.0 * windSway * (0.35 + 0.65 * gust + windRockAmp * (0.4 + 0.6 * gust) * rock);
 
     // Flutter: two phases of scrolling noise, cross-faded so neither phase's wrap shows.
-    float2 q = px / (6.0 * windScale);
+    float2 q = px / (10.0 * windScale);
     float p0 = frac(windFlutterPhase);
     float p1 = frac(p0 + 0.5);
     float blend = abs(2.0 * p0 - 1.0);
     float2 drift = float2(1.0, 0.43) * 5.0;
     float n = lerp(Noise(q + drift * p0), Noise(q + drift * p1 + float2(17.3, 5.1)), blend);
-    float flutter = windFlutter * 3.0 * windScale * heightWeight * (n - 0.5);
+    float flutter = windFlutter * 5.0 * windScale * heightWeight * (n - 0.5);
 
     return dir * sway + perp * flutter;
 }

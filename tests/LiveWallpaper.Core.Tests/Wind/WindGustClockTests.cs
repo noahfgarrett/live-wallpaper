@@ -8,10 +8,12 @@ public sealed class WindGustClockTests
 {
     private const double Dt = 1.0 / 60;
 
-    // The tuned gust sines (0.11, 0.23 and 0.047 Hz) as whole cycles per 3600 s, and the 2 s flutter cycle. Literal on
-    // purpose: the closed forms below check the clock against these values, not against its own constants.
+    // The tuned gust sines (0.11, 0.23 and 0.047 Hz) as whole cycles per 3600 s, the 1.2 s flutter cycle (3000 per
+    // 3600 s) and the 0.6 Hz rock (2160 per 3600 s). Literal on purpose: the closed forms below check the clock against
+    // these values, not against its own constants.
     private static readonly int[] s_expectedCycles = [396, 828, 169];
-    private const double ExpectedFlutterSeconds = 2;
+    private const int ExpectedFlutterCycles = 3000;
+    private const int ExpectedRockCycles = 2160;
 
     private static bool IsUnit(double v) => double.IsFinite(v) && v is >= 0 and <= 1;
 
@@ -19,9 +21,9 @@ public sealed class WindGustClockTests
     {
         // Checked without building a message per call: this runs millions of times.
         if (!IsUnit(g) || !(clock.Phase0 is >= 0 and < 1) || !(clock.Phase1 is >= 0 and < 1)
-            || !(clock.Phase2 is >= 0 and < 1) || !(clock.FlutterPhase is >= 0 and < 1))
+            || !(clock.Phase2 is >= 0 and < 1) || !(clock.FlutterPhase is >= 0 and < 1) || !(clock.RockPhase is >= 0 and < 1))
         {
-            Assert.Fail($"out of range: g={g} p0={clock.Phase0} p1={clock.Phase1} p2={clock.Phase2} flutter={clock.FlutterPhase}");
+            Assert.Fail($"out of range: g={g} p0={clock.Phase0} p1={clock.Phase1} p2={clock.Phase2} flutter={clock.FlutterPhase} rock={clock.RockPhase}");
         }
     }
 
@@ -65,6 +67,28 @@ public sealed class WindGustClockTests
         AssertMatchesClosedForm(clock, seeds, Steps * Dt);
     }
 
+    [Fact]
+    public void GustClock_NonIntegerSteps_MatchClosedForm_After30Days()
+    {
+        var clock = new WindGustClock(2024);
+        var seeds = new[] { clock.Phase0, clock.Phase1, clock.Phase2 };
+
+        // 0.3727 s steps for just under 30 days: the elapsed time is not a whole number of flutter or rock cycles, so
+        // the closed forms are not trivially 0.
+        const double Step = 0.3727;
+        const int Steps = 6954007;
+        for (var i = 0; i < Steps; i++)
+        {
+            AssertAllBounded(clock, clock.Step(Step, 50));
+        }
+
+        var elapsed = Steps * Step;
+        var period = (elapsed / WindGustClock.PeriodSeconds) % 1;
+        Assert.True(CircularDistance((ExpectedRockCycles * period) % 1, 0) > 0.01, "the rock oracle is trivially 0");
+        Assert.True(CircularDistance((ExpectedFlutterCycles * period) % 1, 0) > 0.01, "the flutter oracle is trivially 0");
+        AssertMatchesClosedForm(clock, seeds, elapsed);
+    }
+
     private static void AssertMatchesClosedForm(WindGustClock clock, double[] seeds, double elapsedSec)
     {
         var period = (elapsedSec / WindGustClock.PeriodSeconds) % 1;
@@ -74,8 +98,10 @@ public sealed class WindGustClockTests
             var expected = ((s_expectedCycles[i] * period) + seeds[i]) % 1;
             Assert.True(CircularDistance(expected, actual[i]) < 1e-5, $"phase {i}: expected {expected}, actual {actual[i]}");
         }
-        var flutter = (elapsedSec / ExpectedFlutterSeconds) % 1;
+        var flutter = (ExpectedFlutterCycles * period) % 1;
         Assert.True(CircularDistance(flutter, clock.FlutterPhase) < 1e-5, $"flutter: expected {flutter}, actual {clock.FlutterPhase}");
+        var rock = (ExpectedRockCycles * period) % 1;
+        Assert.True(CircularDistance(rock, clock.RockPhase) < 1e-5, $"rock: expected {rock}, actual {clock.RockPhase}");
     }
 
     [Fact]
@@ -122,6 +148,7 @@ public sealed class WindGustClockTests
             Assert.Equal(steady.Phase1, swept.Phase1);
             Assert.Equal(steady.Phase2, swept.Phase2);
             Assert.Equal(steady.FlutterPhase, swept.FlutterPhase);
+            Assert.Equal(steady.RockPhase, swept.RockPhase);
             differed |= gSwept != gSteady;
         }
 
@@ -168,6 +195,7 @@ public sealed class WindGustClockTests
         Assert.True(constants.Phase1 is >= 0 and <= 1);
         Assert.True(constants.Phase2 is >= 0 and <= 1);
         Assert.True(constants.FlutterPhase is >= 0 and <= 1);
+        Assert.True(constants.RockPhase is >= 0 and <= 1);
         Assert.True(constants.Gusts is >= 0 and <= 1);
         Assert.True(constants.Sway is >= 0 and <= 1);
         Assert.True(constants.Flutter is >= 0 and <= 1);
@@ -184,12 +212,36 @@ public sealed class WindGustClockTests
         var size = new Size(1920, 1080);
         clock.Step(1000, 10);
         WindFrameBuilder.Build(clock, new WindSettings(true, 50, 10, 50), bounds, bounds.Height, size, new Size(480, 270), ref constants);
-        var before = constants.Phase0;
+        var before = (constants.Phase0, constants.RockPhase);
 
         clock.Step(Dt, 90);
-        WindFrameBuilder.Build(clock, new WindSettings(true, 50, 90, 50), bounds, bounds.Height, size, new Size(480, 270), ref constants);
+        WindFrameBuilder.Build(clock, new WindSettings(true, 100, 90, 0), bounds, bounds.Height, size, new Size(480, 270), ref constants);
 
-        Assert.True(CircularDistance(before, constants.Phase0) < 2 * Dt * 828 / 3600.0);
+        Assert.True(CircularDistance(before.Phase0, constants.Phase0) < 2 * Dt * 828 / 3600.0);
+        Assert.True(CircularDistance(before.RockPhase, constants.RockPhase) < 2 * Dt * 2160 / 3600.0);
+    }
+
+    [Fact]
+    public void FrameBuilder_RockPhase_IsTheClocks()
+    {
+        var clock = new WindGustClock(3);
+        var constants = new WindFrameConstants();
+        clock.Step(123.456, 50);
+
+        WindFrameBuilder.Build(clock, new WindSettings(), new RectangleF(0, 0, 1920, 1080), 1080, new Size(1920, 1080), new Size(480, 270), ref constants);
+
+        Assert.Equal((float)clock.RockPhase, constants.RockPhase);
+    }
+
+    [Fact]
+    public void FrameBuilder_RockConstants_AreTheTunedValues()
+    {
+        var constants = new WindFrameConstants();
+
+        WindFrameBuilder.Build(new WindGustClock(1), new WindSettings(), new RectangleF(0, 0, 1920, 1080), 1080, new Size(1920, 1080), new Size(480, 270), ref constants);
+
+        // 2160 whole cycles per 3600 s is 0.6 Hz.
+        Assert.Equal((0.6f, 0.55f, 120f, 0.35f), (constants.RockHz, constants.RockAmp, constants.BranchCell, constants.BranchSpread));
     }
 
     [Theory]
@@ -219,5 +271,35 @@ public sealed class WindGustClockTests
     public void FrameConstants_AreSixteenByteAligned()
     {
         Assert.Equal(0, System.Runtime.InteropServices.Marshal.SizeOf<WindFrameConstants>() % 16);
+    }
+
+    [Theory]
+    [InlineData(nameof(WindFrameConstants.ImageDest), 0)]
+    [InlineData(nameof(WindFrameConstants.Resolution), 16)]
+    [InlineData(nameof(WindFrameConstants.Phase0), 24)]
+    [InlineData(nameof(WindFrameConstants.Phase1), 28)]
+    [InlineData(nameof(WindFrameConstants.Phase2), 32)]
+    [InlineData(nameof(WindFrameConstants.FlutterPhase), 36)]
+    [InlineData(nameof(WindFrameConstants.Gusts), 40)]
+    [InlineData(nameof(WindFrameConstants.Sway), 44)]
+    [InlineData(nameof(WindFrameConstants.Flutter), 48)]
+    [InlineData(nameof(WindFrameConstants.Scale), 52)]
+    [InlineData(nameof(WindFrameConstants.WaveSpeed), 56)]
+    [InlineData(nameof(WindFrameConstants.RockPhase), 60)]
+    [InlineData(nameof(WindFrameConstants.FieldUvPerPx), 64)]
+    [InlineData(nameof(WindFrameConstants.RockHz), 72)]
+    [InlineData(nameof(WindFrameConstants.RockAmp), 76)]
+    [InlineData(nameof(WindFrameConstants.BranchCell), 80)]
+    [InlineData(nameof(WindFrameConstants.BranchSpread), 84)]
+    public void FrameConstants_FieldOffsets_MatchTheShader(string field, int offset)
+    {
+        // WindMotion.hlsli's cbuffer WindFrame lists the same byte offsets; HLSL packing never lets a field straddle 16 bytes.
+        Assert.Equal(offset, (int)System.Runtime.InteropServices.Marshal.OffsetOf<WindFrameConstants>(field));
+    }
+
+    [Fact]
+    public void FrameConstants_Are96Bytes()
+    {
+        Assert.Equal(96, System.Runtime.InteropServices.Marshal.SizeOf<WindFrameConstants>());
     }
 }

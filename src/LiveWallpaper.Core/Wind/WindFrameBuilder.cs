@@ -30,17 +30,37 @@ public struct WindFrameConstants
 
     /// <summary>How fast a gust front travels across the scene along the arrow, in target pixels per second.</summary>
     public float WaveSpeed;
-    public float Padding0;
+
+    /// <summary>The rock phase in cycles in [0, 1); see <see cref="WindGustClock.RockCyclesPerPeriod"/>.</summary>
+    public float RockPhase;
 
     /// <summary>Multiplies a target pixel position to give wind-field texture coordinates; the field's cells are WindField.Downscale pixels wide.</summary>
     public Vector2 FieldUvPerPx;
-    public Vector2 Padding1;
+
+    /// <summary>The rock frequency in cycles per second (whole cycles per period over the period), for the travel delay.</summary>
+    public float RockHz;
+
+    /// <summary>The rocking amplitude as a share of the peak sway, before the gust scaling (0.4 + 0.6 g).</summary>
+    public float RockAmp;
+
+    /// <summary>The size, in pixels at 1080 p, of the noise cells that put neighbouring branches out of step.</summary>
+    public float BranchCell;
+
+    /// <summary>How many rock cycles of phase the branch noise spreads across branches.</summary>
+    public float BranchSpread;
+    public Vector2 Padding0;
 }
 
 public static class WindFrameBuilder
 {
     /// <summary>How fast a gust front travels, in pixels per second per 1080 px of displayed image height. Tuned in the M6 spike.</summary>
     private const double WaveSpeedAtReference = 300;
+
+    // The rocking sway, tuned in the M6 spike (v2). BranchCell and BranchSpread keep the offset's gradient below about
+    // 0.4 px per px at Sway 50, so neighbouring pixels never fold over each other; do not raise them.
+    private const double RockAmp = 0.55;
+    private const double BranchCellAtReference = 120;
+    private const double BranchSpread = 0.35;
 
     /// <param name="clock">The gust clock, already stepped for this frame.</param>
     /// <param name="settings">The wind settings.</param>
@@ -62,6 +82,11 @@ public static class WindFrameBuilder
         result.Flutter = (float)(SnowModel.ClampPct(settings.FlutterPct) / 100);
         result.Scale = (float)(target.Height / (double)SnowModel.ReferenceHeightPx);
         result.WaveSpeed = (float)(WaveSpeedAtReference * displayedImageHeightPx / SnowModel.ReferenceHeightPx);
+        result.RockPhase = (float)clock.RockPhase;
+        result.RockHz = (float)(WindGustClock.RockCyclesPerPeriod / WindGustClock.PeriodSeconds);
+        result.RockAmp = (float)RockAmp;
+        result.BranchCell = (float)BranchCellAtReference;
+        result.BranchSpread = (float)BranchSpread;
         result.FieldUvPerPx = new Vector2(
             (float)(1.0 / (WindField.Downscale * (double)Math.Max(1, fieldSize.Width))),
             (float)(1.0 / (WindField.Downscale * (double)Math.Max(1, fieldSize.Height))));

@@ -121,6 +121,33 @@ public sealed class WindEffectTests
         return max;
     }
 
+    /// <summary>
+    /// How far, on average, the vertical stripes inside a box moved between two frames, in pixels: the summed change over
+    /// the summed horizontal gradient. Shifting an edge by d changes as much as d steps of its gradient, so the ratio is
+    /// the mean shift while that stays below the stripe spacing (60 px here); a sub-pixel sway gives less than 1.
+    /// </summary>
+    private static double MeanStripeShift(byte[] before, byte[] after, Rectangle box)
+    {
+        long change = 0;
+        long gradient = 0;
+        for (var y = box.Top; y < box.Bottom; y++)
+        {
+            for (var x = box.Left; x < box.Right; x++)
+            {
+                var i = ((y * Target.Width) + x) * 4;
+                for (var c = 0; c < 3; c++)
+                {
+                    change += Math.Abs(after[i + c] - before[i + c]);
+                    if (x + 1 < box.Right)
+                    {
+                        gradient += Math.Abs(before[i + 4 + c] - before[i + c]);
+                    }
+                }
+            }
+        }
+        return gradient == 0 ? 0 : (double)change / gradient;
+    }
+
     [Fact]
     public void Wind_OutsideRegion_EqualsBackground()
     {
@@ -144,6 +171,14 @@ public sealed class WindEffectTests
 
         var changed = Differing(early, late, (x, y) => IsInside(region, x, y, margin: -2));
         Assert.True(changed >= 1000, $"only {changed} pixels changed");
+
+        // The top of the tree visibly swings, not just shimmers: over 0.8 s the stripes in the region's upper third (where
+        // the height weight is near 1) move several pixels on average. A CPU model of the shader puts this near 19 px.
+        var upper = Rectangle.FromLTRB(
+            (int)Math.Ceiling(region.Left) + 2, (int)Math.Ceiling(region.Top) + 3,
+            (int)Math.Floor(region.Right) - 2, (int)Math.Floor(region.Top + (0.3f * region.Height)));
+        var shift = MeanStripeShift(early, late, upper);
+        Assert.True(shift >= 4, $"the stripes moved only {shift:F2} px on average");
     }
 
     [Fact]
