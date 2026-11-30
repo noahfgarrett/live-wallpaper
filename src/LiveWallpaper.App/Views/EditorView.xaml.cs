@@ -155,9 +155,9 @@ public partial class EditorView : UserControl
 
     private static RegionEditMode ModeOf(EffectKind kind) => kind switch
     {
-        EffectKind.Snow or EffectKind.Rain => RegionEditMode.Free,
+        EffectKind.Snow or EffectKind.Rain or EffectKind.Lights or EffectKind.Sparkle => RegionEditMode.Free,
         EffectKind.Glass => RegionEditMode.Plane,
-        EffectKind.Water => RegionEditMode.Flow,
+        EffectKind.Water or EffectKind.Wind => RegionEditMode.Flow,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown effect."),
     };
 
@@ -167,6 +167,9 @@ public partial class EditorView : UserControl
         EffectKind.Rain => item.Rain.Regions,
         EffectKind.Glass => item.Glass.Regions,
         EffectKind.Water => item.Water.Regions,
+        EffectKind.Wind => item.Wind.Regions,
+        EffectKind.Lights => item.Lights.Regions,
+        EffectKind.Sparkle => item.Sparkle.Regions,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown effect."),
     };
 
@@ -176,6 +179,9 @@ public partial class EditorView : UserControl
         EffectKind.Rain => item with { Rain = item.Rain with { Regions = regions } },
         EffectKind.Glass => item with { Glass = item.Glass with { Regions = regions } },
         EffectKind.Water => item with { Water = item.Water with { Regions = regions } },
+        EffectKind.Wind => item with { Wind = item.Wind with { Regions = regions } },
+        EffectKind.Lights => item with { Lights = item.Lights with { Regions = regions } },
+        EffectKind.Sparkle => item with { Sparkle = item.Sparkle with { Regions = regions } },
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown effect."),
     };
 
@@ -684,6 +690,12 @@ public partial class EditorView : UserControl
                 "Without panes, the whole picture is the glass. Add a pane and drag its corners onto a window."),
             EffectKind.Water => new(null, "Add water region", "Delete region",
                 "Add a region on a waterfall or river, then drag the arrow the way the water flows. A longer arrow flows faster."),
+            EffectKind.Wind => new(null, "Add region", "Delete region",
+                "Add a region on the grass, leaves or hair, then drag the arrow the way the wind blows. A longer arrow bends it more."),
+            EffectKind.Lights => new(null, "Add region", "Delete region",
+                "Draw around the lights you want to twinkle."),
+            EffectKind.Sparkle => new("Sparkle everywhere except the regions", "Add region", "Delete region",
+                "Without regions, sparkles can appear anywhere on the picture. Add a region to keep them to one area."),
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown effect."),
         };
     }

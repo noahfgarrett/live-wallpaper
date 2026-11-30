@@ -32,6 +32,9 @@ public sealed class PreviewRenderer : IDisposable
     private RegionSet _rainRegions = RegionSet.Empty;
     private RegionSet _glassRegions = RegionSet.Empty;
     private RegionSet _waterRegions = RegionSet.Empty;
+    private RegionSet _windRegions = RegionSet.Empty;
+    private RegionSet _lightsRegions = RegionSet.Empty;
+    private RegionSet _sparkleRegions = RegionSet.Empty;
     private OverlayFrame _overlay = new([], 1f);
     private volatile bool _thirtyFps;
     private PreviewCamera? _camera;
@@ -88,6 +91,15 @@ public sealed class PreviewRenderer : IDisposable
                 break;
             case EffectKind.Water:
                 Volatile.Write(ref _waterRegions, regions);
+                break;
+            case EffectKind.Wind:
+                Volatile.Write(ref _windRegions, regions);
+                break;
+            case EffectKind.Lights:
+                Volatile.Write(ref _lightsRegions, regions);
+                break;
+            case EffectKind.Sparkle:
+                Volatile.Write(ref _sparkleRegions, regions);
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown effect.");

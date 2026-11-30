@@ -155,6 +155,9 @@ public sealed class LibraryStore(string libraryDirectory, TimeProvider timeProvi
     {
         Glass = item.Glass with { Regions = EffectRules.Repair(EffectKind.Glass, item.Glass.Regions) },
         Water = item.Water with { Regions = EffectRules.Repair(EffectKind.Water, item.Water.Regions) },
+        Wind = item.Wind with { Regions = EffectRules.Repair(EffectKind.Wind, item.Wind.Regions) },
+        Lights = item.Lights with { Regions = EffectRules.Repair(EffectKind.Lights, item.Lights.Regions) },
+        Sparkle = item.Sparkle with { Regions = EffectRules.Repair(EffectKind.Sparkle, item.Sparkle.Regions) },
     };
 
     private static void Validate(LibraryDocument document)
@@ -185,7 +188,19 @@ public sealed class LibraryStore(string libraryDirectory, TimeProvider timeProvi
                 || item.Water?.Settings is null
                 || !item.Water.Settings.IsValid
                 || item.Water.Regions is null
-                || !item.Water.Regions.IsValid)
+                || !item.Water.Regions.IsValid
+                || item.Wind?.Settings is null
+                || !item.Wind.Settings.IsValid
+                || item.Wind.Regions is null
+                || !item.Wind.Regions.IsValid
+                || item.Lights?.Settings is null
+                || !item.Lights.Settings.IsValid
+                || item.Lights.Regions is null
+                || !item.Lights.Regions.IsValid
+                || item.Sparkle?.Settings is null
+                || !item.Sparkle.Settings.IsValid
+                || item.Sparkle.Regions is null
+                || !item.Sparkle.Regions.IsValid)
             {
                 throw new JsonException("The library contains an invalid item.");
             }
@@ -198,7 +213,10 @@ public sealed class LibraryStore(string libraryDirectory, TimeProvider timeProvi
         {
             if (!EffectRules.IsValid(EffectKind.Rain, item.Rain.Regions)
                 || !EffectRules.IsValid(EffectKind.Glass, item.Glass.Regions)
-                || !EffectRules.IsValid(EffectKind.Water, item.Water.Regions))
+                || !EffectRules.IsValid(EffectKind.Water, item.Water.Regions)
+                || !EffectRules.IsValid(EffectKind.Wind, item.Wind.Regions)
+                || !EffectRules.IsValid(EffectKind.Lights, item.Lights.Regions)
+                || !EffectRules.IsValid(EffectKind.Sparkle, item.Sparkle.Regions))
             {
                 throw new JsonException("The library contains an invalid item.");
             }

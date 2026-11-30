@@ -69,10 +69,13 @@ public sealed class WallpaperScene : IDisposable
     /// <summary>Effects draw in this order, lowest first, after the background.</summary>
     public static int DrawOrder(EffectKind kind) => kind switch
     {
-        EffectKind.Water => 0,
-        EffectKind.Rain => 1,
-        EffectKind.Snow => 2,
-        EffectKind.Glass => 3,
+        EffectKind.Wind => 0,
+        EffectKind.Water => 1,
+        EffectKind.Lights => 2,
+        EffectKind.Sparkle => 3,
+        EffectKind.Rain => 4,
+        EffectKind.Snow => 5,
+        EffectKind.Glass => 6,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 

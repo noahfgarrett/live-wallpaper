@@ -14,9 +14,9 @@ public static class EffectRules
     public static readonly RegionPoint DefaultFlow = new(0, 0.12);
 
     /// <summary>
-    /// Makes a loaded region set obey the effect's shape rules: glass loses non-quads, water gets the default arrow where it has none
+    /// Makes a loaded region set obey the effect's shape rules: glass loses non-quads, water and wind get the default arrow where it has none
     /// and a finite arrow of the wrong length is clamped (a non-finite one is left for <see cref="IsValid"/> to reject).
-    /// Snow and rain are returned unchanged. Call it on a set that already passed <see cref="RegionSet.IsValid"/>.
+    /// Lights lose invert. Snow, rain and sparkle are returned unchanged. Call it on a set that already passed <see cref="RegionSet.IsValid"/>.
     /// </summary>
     public static RegionSet Repair(EffectKind kind, RegionSet set)
     {
@@ -24,7 +24,10 @@ public static class EffectRules
         {
             case EffectKind.Snow:
             case EffectKind.Rain:
+            case EffectKind.Sparkle:
                 return set;
+            case EffectKind.Lights:
+                return set with { Invert = false };
             case EffectKind.Glass:
                 return set with
                 {
@@ -32,6 +35,7 @@ public static class EffectRules
                     Regions = set.Regions.Where(r => r.Points.Count == GlassPanePoints).ToArray(),
                 };
             case EffectKind.Water:
+            case EffectKind.Wind:
                 return set with
                 {
                     Invert = false,
@@ -52,10 +56,14 @@ public static class EffectRules
         {
             case EffectKind.Snow:
             case EffectKind.Rain:
+            case EffectKind.Sparkle:
                 return true;
+            case EffectKind.Lights:
+                return !set.Invert;
             case EffectKind.Glass:
                 return !set.Invert && set.Regions.All(r => r.Points.Count == GlassPanePoints);
             case EffectKind.Water:
+            case EffectKind.Wind:
                 return !set.Invert && set.Regions.All(r => IsValidFlow(r.Flow));
             default:
                 throw new ArgumentOutOfRangeException(nameof(kind), kind, null);

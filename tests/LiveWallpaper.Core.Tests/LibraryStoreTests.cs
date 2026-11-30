@@ -413,4 +413,37 @@ public sealed class LibraryStoreTests : IDisposable
     [Fact]
     public void Load_WaterFlowOverflowingToInfinity_IsTreatedAsCorrupt() =>
         AssertCorrupt(WaterSlotWithFlow("1e400"));
+
+    [Fact]
+    public void Load_M5LibraryWithoutNewSlots_HasThemOff()
+    {
+        WriteLibrary(M4Item);
+
+        var item = Assert.Single(_store.Load());
+
+        Assert.False(item.Wind.Settings.Enabled);
+        Assert.False(item.Lights.Settings.Enabled);
+        Assert.False(item.Sparkle.Settings.Enabled);
+        Assert.Empty(item.Wind.Regions.Regions);
+        Assert.Empty(item.Lights.Regions.Regions);
+        Assert.Empty(item.Sparkle.Regions.Regions);
+    }
+
+    [Fact]
+    public void SaveThenLoad_RoundTripsNewSlots()
+    {
+        var item = _store.Import(SourceFile(), 1920, 1080) with
+        {
+            Wind = new WindSlot(new WindSettings(true, 11, 22, 33), new RegionSet([new Region([new(0.1, 0.6), new(0.9, 0.6), new(0.9, 0.9)]) { Flow = new RegionPoint(0.25, -0.1) }])),
+            Lights = new LightsSlot(new LightsSettings(true, 44, 55, 66), new RegionSet([new Region([new(0.1, 0.1), new(0.5, 0.1), new(0.3, 0.5)])], false, 3)),
+            Sparkle = new SparkleSlot(new SparkleSettings(true, 77, 88), new RegionSet([new Region([new(0.1, 0.1), new(0.5, 0.1), new(0.3, 0.5)])], true, 2)),
+        };
+        _store.Update(item);
+
+        var loaded = Assert.Single(_store.Load());
+
+        Assert.Equal(item.Wind, loaded.Wind);
+        Assert.Equal(item.Lights, loaded.Lights);
+        Assert.Equal(item.Sparkle, loaded.Sparkle);
+    }
 }
