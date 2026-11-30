@@ -24,8 +24,6 @@ public partial class EditorView : UserControl
     private static readonly TimeSpan FeatherCommitDelay = TimeSpan.FromMilliseconds(400);
     // About one preview frame: the tint is copied for the render thread at most this often while a stroke grows.
     private static readonly TimeSpan WandTintInterval = TimeSpan.FromMilliseconds(16);
-    private const string WandRegionLimitMessage = "That would need more than 16 regions; the smallest pieces were left out.";
-    private const string WandSimplifiedMessage = "The outline was simplified to fit 64 corners.";
 
     private readonly MainWindow _window;
     private readonly EngineConnection _engine;
@@ -696,7 +694,10 @@ public partial class EditorView : UserControl
         }
     }
 
-    /// <summary>Ends the wand stroke, applies it to the open tab's regions as one undo step and says what didn't fit.</summary>
+    /// <summary>
+    /// Ends the wand stroke, applies it to the open tab's regions as one undo step and says what didn't fit or
+    /// that nothing changed.
+    /// </summary>
     private void ApplyWandStroke()
     {
         if (_wand.EndStroke(_activeTab == EffectKind.Wind) is not { } request)
@@ -704,12 +705,8 @@ public partial class EditorView : UserControl
             return;
         }
         var outcome = ActiveEditor.ApplyGrab(request);
-        ShowWandStatus(outcome switch
-        {
-            GrabOutcome.RegionLimitReached or GrabOutcome.Applied { HitRegionLimit: true } => WandRegionLimitMessage,
-            GrabOutcome.Applied { WasFullySimplified: true } => WandSimplifiedMessage,
-            _ => null,
-        });
+        var lines = WandMessages.For(outcome, request.IsRemove);
+        ShowWandStatus(lines.Count == 0 ? null : string.Join(Environment.NewLine, lines));
     }
 
     /// <summary>Shows a wand message in <see cref="StatusText"/>, or with null clears the last one if it is still showing.</summary>
