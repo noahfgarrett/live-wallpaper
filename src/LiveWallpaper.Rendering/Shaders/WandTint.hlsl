@@ -1,5 +1,5 @@
 // Tints the pixels the magic wand grabbed over the preview. One quad covers the image; the mask is an R8 texture
-// sampled with linear filtering, so its gradient gives a 1-px brighter edge that reads on snow and on dark needles.
+// sampled with linear filtering; a pixel inside the grab with a neighbour one target pixel away outside it gets a brighter 1-px edge that reads on snow and on dark needles.
 
 cbuffer Tint : register(b0)
 {
@@ -31,9 +31,15 @@ VSOut VSMain(uint vertexId : SV_VertexID)
 
 float4 PSMain(VSOut input) : SV_Target
 {
-    float mask = grabMask.Sample(maskSampler, input.uv);
-    float edge = saturate(fwidth(mask) * 2.0);
-    float alpha = max(tint.a * mask, edge * 0.9);
-    float3 colour = lerp(tint.rgb, float3(1.0, 1.0, 1.0), edge);
-    return float4(colour, alpha); // straight alpha
+    float mask = grabMask.SampleLevel(maskSampler, input.uv, 0);
+    float2 step = 1.0 / bounds.zw; // one target pixel in mask UV
+    float neighbours = min(min(grabMask.SampleLevel(maskSampler, input.uv + float2(step.x, 0.0), 0),
+                               grabMask.SampleLevel(maskSampler, input.uv - float2(step.x, 0.0), 0)),
+                           min(grabMask.SampleLevel(maskSampler, input.uv + float2(0.0, step.y), 0),
+                               grabMask.SampleLevel(maskSampler, input.uv - float2(0.0, step.y), 0)));
+    bool isEdge = mask >= 0.5 && neighbours < 0.5;
+
+    float alpha = isEdge ? 0.9 : tint.a * mask;
+    float3 colour = isEdge ? lerp(tint.rgb, float3(1.0, 1.0, 1.0), 0.5) : tint.rgb;
+    return float4(colour * alpha, alpha); // premultiplied, for BlendDescription.AlphaBlend
 }

@@ -23,14 +23,14 @@ public sealed class WandTintRendererTests
         return mask;
     }
 
-    private static byte[] Draw(PixelMask? grab, bool isRemove)
+    private static byte[] Draw(PixelMask? grab, bool isRemove, RectangleF? bounds = null)
     {
         using var gpu = GpuDevice.Create(useWarp: true);
         using var tint = new WandTintRenderer(gpu);
         using var target = new OffscreenTarget(gpu, Target);
         gpu.Context.ClearRenderTargetView(target.View, new Color4(0, 0, 0, 1));
         tint.Update(grab, isRemove, 0);
-        tint.Draw(target.View, Target, new RectangleF(0, 0, Target.Width, Target.Height));
+        tint.Draw(target.View, Target, bounds ?? new RectangleF(0, 0, Target.Width, Target.Height));
         return target.ReadBack();
     }
 
@@ -80,5 +80,29 @@ public sealed class WandTintRendererTests
 
         var (b, _, r) = Pixel(pixels, 20, 50);
         Assert.True(r > b + 30);
+    }
+
+    [Fact]
+    public void Draw_BrightensTheEdgeJustInsideTheGrab()
+    {
+        WindowsOnly.Require();
+
+        var pixels = Draw(LeftHalf(), isRemove: false);
+
+        var edge = Pixel(pixels, 49, 50);
+        var interior = Pixel(pixels, 20, 50);
+        Assert.True(edge.B + edge.G + edge.R > interior.B + interior.G + interior.R + 30);
+    }
+
+    [Fact]
+    public void Draw_FollowsOffsetImageBounds()
+    {
+        WindowsOnly.Require();
+
+        // The image is twice the target and shifted left, so the grabbed left half covers screen x -50..50.
+        var pixels = Draw(LeftHalf(), isRemove: false, new RectangleF(-50, 0, 200, 100));
+
+        Assert.True(Pixel(pixels, 20, 50).B > 30);
+        Assert.Equal((0, 0, 0), Pixel(pixels, 80, 50));
     }
 }
