@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace LiveWallpaper.Core.Regions.Wand;
 
 /// <summary>Turns a grabbed piece into a simple polygon outline with a bounded number of corners.</summary>
@@ -19,7 +21,15 @@ public static class OutlineTracer
     /// ring may touch itself at such a corner but never crosses itself.
     /// </summary>
     /// <exception cref="ArgumentException">The mask is empty.</exception>
-    public static IReadOnlyList<RegionPoint> Trace(PixelMask piece)
+    public static IReadOnlyList<RegionPoint> Trace(PixelMask piece) => Trace(piece, 0, 0, piece.Width, piece.Height);
+
+    /// <summary>
+    /// <see cref="Trace(PixelMask)"/> for a piece that covers a window of a <paramref name="width"/> ×
+    /// <paramref name="height"/> image with its top-left pixel at (<paramref name="left"/>, <paramref name="top"/>):
+    /// the points are normalized to the image, as if the piece were placed on it.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    internal static IReadOnlyList<RegionPoint> Trace(PixelMask piece, int left, int top, int width, int height)
     {
         var (startX, startY) = piece.FirstSet()
             ?? throw new ArgumentException("The piece has no pixels to trace.", nameof(piece));
@@ -27,7 +37,7 @@ public static class OutlineTracer
         // The first pixel in raster order has nothing above or to its left, so its top-left corner is
         // a convex corner of the outer boundary and only one boundary passes through it. Walking east
         // from there keeps the piece on the right, which is clockwise on screen.
-        var points = new List<RegionPoint> { Corner(startX, startY, piece) };
+        var points = new List<RegionPoint> { Corner(startX + left, startY + top, width, height) };
         var x = startX;
         var y = startY;
         var direction = 0;
@@ -42,7 +52,7 @@ public static class OutlineTracer
             }
             if (next != direction)
             {
-                points.Add(Corner(x, y, piece));
+                points.Add(Corner(x + left, y + top, width, height));
             }
             direction = next;
         }
@@ -148,8 +158,8 @@ public static class OutlineTracer
         return true;
     }
 
-    private static RegionPoint Corner(int x, int y, PixelMask piece) =>
-        new((double)x / piece.Width, (double)y / piece.Height);
+    private static RegionPoint Corner(int x, int y, int width, int height) =>
+        new((double)x / width, (double)y / height);
 
     // At corner (x, y) heading in `direction` with the piece on the right, looks at the two pixels
     // ahead. Ahead-left set: turn left (this also joins pixels that touch only at this corner, as

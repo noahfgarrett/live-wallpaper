@@ -8,7 +8,7 @@ namespace LiveWallpaper.Core.Tests.Regions.Wand;
 /// <summary>
 /// The wand's speed budget on a full-size work image: one click (flood, shaping, outline) within 100 ms and one
 /// brush-sample flood within 16 ms in Release. CI machines vary, so the tests allow 3× that. Each case is run
-/// once to warm up, then five times; the median counts. They run alone (<see cref="WandSpeedCollection"/>) so other
+/// three times to warm up, then five times; the median counts. They run alone (<see cref="WandSpeedCollection"/>) so other
 /// test classes don't compete for the CPU.
 /// </summary>
 [Collection(WandSpeedCollection.Name)]
@@ -22,6 +22,7 @@ public sealed class WandSpeedTests(ITestOutputHelper output)
 
     private const int Width = 2048;
     private const int Height = 1365;
+    private const int WarmUps = 3;
     private const int Runs = 5;
     private const double ClickBudgetMs = 3 * 100;
     private const double BrushSampleBudgetMs = 3 * 16;
@@ -140,10 +141,13 @@ public sealed class WandSpeedTests(ITestOutputHelper output)
 
     private static RegionPoint AtPixel(int x, int y) => new(x + 0.5, y + 0.5);
 
-    // The median time of the timed part, after one warm-up run. `arrange` sets up untimed and returns the timed part.
+    // The median time of the timed part, after the warm-up runs. `arrange` sets up untimed and returns the timed part.
     private static (double MedianMs, double[] RunsMs) Measure(Func<Action> arrange)
     {
-        arrange()();
+        for (var i = 0; i < WarmUps; i++)
+        {
+            arrange()();
+        }
         var runs = new double[Runs];
         for (var i = 0; i < Runs; i++)
         {

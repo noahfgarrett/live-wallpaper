@@ -1,3 +1,7 @@
+using System.Buffers;
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+
 namespace LiveWallpaper.Core.Regions.Wand;
 
 /// <summary>A pixel rectangle: <see cref="Left"/>/<see cref="Top"/> inclusive, <see cref="Right"/>/<see cref="Bottom"/> exclusive.</summary>
@@ -59,9 +63,11 @@ public static class WandGrab
     /// <paramref name="threshold"/> (largest per-channel difference) of the seed colour. Pixels already in
     /// <paramref name="into"/> are treated as visited. Does nothing when the seed is outside the limit.
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void Flood(WandImage image, int x, int y, int threshold, PixelRect limit, PixelMask into)
     {
-        if (!limit.Contains(x, y) || x < 0 || y < 0 || x >= image.Width || y >= image.Height)
+        // A negative threshold matches nothing, not even the seed.
+        if (!limit.Contains(x, y) || x < 0 || y < 0 || x >= image.Width || y >= image.Height || threshold < 0)
         {
             return;
         }
@@ -71,67 +77,146 @@ public static class WandGrab
         var top = Math.Max(0, limit.Top);
         var right = Math.Min(image.Width, limit.Right);
         var bottom = Math.Min(image.Height, limit.Bottom);
-
-        // Scanline fill: claim the whole run of claimable pixels through each seed, then queue one seed per run
-        // of claimable pixels on the rows above and below that touches it, corners included (8-connected).
         var width = image.Width;
-        var stack = new Stack<int>();
-        stack.Push((y * width) + x);
-        while (stack.Count > 0)
-        {
-            var index = stack.Pop();
-            var cx = index % width;
-            var cy = index / width;
-            if (!IsClaimable(image, seed, threshold, into, cx, cy))
-            {
-                continue;
-            }
-            var runLeft = cx;
-            while (runLeft > left && IsClaimable(image, seed, threshold, into, runLeft - 1, cy))
-            {
-                runLeft--;
-            }
-            var runRight = cx + 1;
-            while (runRight < right && IsClaimable(image, seed, threshold, into, runRight, cy))
-            {
-                runRight++;
-            }
-            into.SetRun(cy, runLeft, runRight);
 
-            var touchLeft = Math.Max(left, runLeft - 1);
-            var touchRight = Math.Min(right, runRight + 1);
-            for (var ny = cy - 1; ny <= cy + 1; ny += 2)
+        // Claimable (1) or not (0) per pixel, worked out a whole row at a time when the fill first reaches the
+        // row; only columns left..right of ready rows are ever read. Claiming clears the run again.
+        var claimable = ArrayPool<byte>.Shared.Rent(width * image.Height);
+        var isRowReady = new bool[image.Height];
+        var matcher = new RowMatcher(seed, Math.Min(threshold, byte.MaxValue));
+        try
+        {
+            ReadyRow(y);
+            if (claimable[(y * width) + x] == 0)
             {
-                if (ny < top || ny >= bottom)
+                return;
+            }
+
+            // Scanline fill: claim the whole run of claimable pixels through each seed, then queue one seed per run
+            // of claimable pixels on the rows above and below that touches it, corners included (8-connected).
+            var stack = new Stack<int>();
+            stack.Push((y * width) + x);
+            while (stack.Count > 0)
+            {
+                var index = stack.Pop();
+                if (claimable[index] == 0)
                 {
                     continue;
                 }
-                var isInRun = false;
-                for (var nx = touchLeft; nx < touchRight; nx++)
+                var cy = index / width;
+                var cx = index - (cy * width);
+                var rowStart = cy * width;
+                var before = claimable.AsSpan(rowStart + left, cx - left).LastIndexOf((byte)0);
+                var runLeft = before < 0 ? left : left + before + 1;
+                var after = claimable.AsSpan(index, right - cx).IndexOf((byte)0);
+                var runRight = after < 0 ? right : cx + after;
+                claimable.AsSpan(rowStart + runLeft, runRight - runLeft).Clear();
+                into.SetRun(cy, runLeft, runRight);
+
+                var touchLeft = Math.Max(left, runLeft - 1);
+                var touchRight = Math.Min(right, runRight + 1);
+                for (var ny = cy - 1; ny <= cy + 1; ny += 2)
                 {
-                    var isClaimable = IsClaimable(image, seed, threshold, into, nx, ny);
-                    if (isClaimable && !isInRun)
+                    if (ny < top || ny >= bottom)
                     {
-                        stack.Push((ny * width) + nx);
+                        continue;
                     }
-                    isInRun = isClaimable;
+                    ReadyRow(ny);
+                    var touching = claimable.AsSpan((ny * width) + touchLeft, touchRight - touchLeft);
+                    var offset = 0;
+                    while (offset < touching.Length)
+                    {
+                        var runStart = touching[offset..].IndexOf((byte)1);
+                        if (runStart < 0)
+                        {
+                            break;
+                        }
+                        offset += runStart;
+                        stack.Push((ny * width) + touchLeft + offset);
+                        var runEnd = touching[offset..].IndexOf((byte)0);
+                        if (runEnd < 0)
+                        {
+                            break;
+                        }
+                        offset += runEnd;
+                    }
                 }
             }
         }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(claimable);
+        }
+
+        void ReadyRow(int row)
+        {
+            if (isRowReady[row])
+            {
+                return;
+            }
+            isRowReady[row] = true;
+            matcher.Match(
+                image.Bgra.AsSpan(((row * width) + left) * 4, (right - left) * 4),
+                into.Bits.Slice((row * width) + left, right - left),
+                claimable.AsSpan((row * width) + left, right - left));
+        }
     }
 
-    // Not grabbed yet, and within the threshold of the seed colour on every channel.
-    private static bool IsClaimable(WandImage image, (byte B, byte G, byte R) seed, int threshold, PixelMask into, int x, int y)
+    // Marks which pixels of a row stretch are claimable: not in the grab yet, and within the threshold of the
+    // seed colour on each of B, G and R (alpha is ignored). Sixteen pixels at a time where vectors are fast.
+    private readonly struct RowMatcher
     {
-        if (into[x, y])
+        private const int PixelsPerStep = 16;
+
+        private readonly (byte B, byte G, byte R) _seed;
+        private readonly int _threshold;
+        private readonly Vector128<byte> _seedVector;
+        private readonly Vector128<byte> _limitVector;
+
+        public RowMatcher((byte B, byte G, byte R) seed, int threshold)
         {
-            return false;
+            _seed = seed;
+            _threshold = threshold;
+            var limit = (byte)threshold;
+            _seedVector = Vector128.Create(seed.B, seed.G, seed.R, 0, seed.B, seed.G, seed.R, 0, seed.B, seed.G, seed.R, 0, seed.B, seed.G, seed.R, 0);
+            // Alpha's limit is 255, so it always passes.
+            _limitVector = Vector128.Create(limit, limit, limit, byte.MaxValue, limit, limit, limit, byte.MaxValue, limit, limit, limit, byte.MaxValue, limit, limit, limit, byte.MaxValue);
         }
-        var i = ((y * image.Width) + x) * 4;
-        var bgra = image.Bgra;
-        return Math.Abs(bgra[i] - seed.B) <= threshold
-            && Math.Abs(bgra[i + 1] - seed.G) <= threshold
-            && Math.Abs(bgra[i + 2] - seed.R) <= threshold;
+
+        [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+        public void Match(ReadOnlySpan<byte> bgra, ReadOnlySpan<byte> grabbed, Span<byte> claimable)
+        {
+            var i = 0;
+            if (Vector128.IsHardwareAccelerated)
+            {
+                for (; i + PixelsPerStep <= claimable.Length; i += PixelsPerStep)
+                {
+                    var bytes = i * 4;
+                    var low = Vector128.Narrow(PixelsWithin(bgra.Slice(bytes, 16)), PixelsWithin(bgra.Slice(bytes + 16, 16)));
+                    var high = Vector128.Narrow(PixelsWithin(bgra.Slice(bytes + 32, 16)), PixelsWithin(bgra.Slice(bytes + 48, 16)));
+                    var matches = Vector128.Narrow(low, high) & Vector128<byte>.One;
+                    Vector128.AndNot(matches, Vector128.Create(grabbed.Slice(i, PixelsPerStep))).CopyTo(claimable.Slice(i, PixelsPerStep));
+                }
+            }
+            for (; i < claimable.Length; i++)
+            {
+                var p = i * 4;
+                var isWithin = grabbed[i] == 0
+                    && Math.Abs(bgra[p] - _seed.B) <= _threshold
+                    && Math.Abs(bgra[p + 1] - _seed.G) <= _threshold
+                    && Math.Abs(bgra[p + 2] - _seed.R) <= _threshold;
+                claimable[i] = isWithin ? (byte)1 : (byte)0;
+            }
+        }
+
+        // Four pixels: all bits set in a pixel's lane when every channel is within its limit.
+        private Vector128<uint> PixelsWithin(ReadOnlySpan<byte> fourPixels)
+        {
+            var pixels = Vector128.Create(fourPixels);
+            var difference = Vector128.Max(pixels, _seedVector) - Vector128.Min(pixels, _seedVector);
+            var isWithin = Vector128.LessThanOrEqual(difference, _limitVector);
+            return Vector128.Equals(isWithin.AsUInt32(), Vector128<uint>.AllBitsSet);
+        }
     }
 
     private static byte Mean(long sum, int n) => (byte)((sum + (n / 2)) / n);

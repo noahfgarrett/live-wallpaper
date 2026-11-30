@@ -18,8 +18,8 @@ internal sealed class GrabShaper
     private readonly int _closingRadius;
     private readonly int _minPiecePixels;
     private readonly WindowPiece _grab;
-    private readonly WindowPiece _nearGrab;
-    private readonly Dictionary<Region, PixelMask> _rasters = [];
+    private readonly Dictionary<Region, WindowPiece> _rasters = [];
+    private WindowPiece? _nearGrab;
 
     private GrabShaper(int width, int height, int closingRadius, int minPiecePixels, WindowPiece grab, IReadOnlyList<WindowPiece> pieces)
     {
@@ -28,16 +28,26 @@ internal sealed class GrabShaper
         _closingRadius = closingRadius;
         _minPiecePixels = minPiecePixels;
         _grab = grab;
-        // Everything within the widest gap closing bridges: the reach of "touches" and of gap closing.
-        var nearWindow = Pad(grab.Window, 2 * closingRadius);
-        _nearGrab = new WindowPiece(Place(grab, nearWindow).Dilate(2 * closingRadius), nearWindow);
         GrabPieces = pieces;
     }
 
     /// <summary>The grab's own pieces, largest first, holes filled: what it adds as new regions.</summary>
     public IReadOnlyList<WindowPiece> GrabPieces { get; }
 
-    private PixelRect WholeImage => new(0, 0, _width, _height);
+    // Everything within the widest gap closing bridges: the reach of "touches" and of gap closing. Worked out
+    // on first use, since a grab that only becomes new regions never needs it.
+    private WindowPiece NearGrab
+    {
+        get
+        {
+            if (_nearGrab is null)
+            {
+                var nearWindow = Pad(_grab.Window, 2 * _closingRadius);
+                _nearGrab = new WindowPiece(Place(_grab, nearWindow).Dilate(2 * _closingRadius), nearWindow);
+            }
+            return _nearGrab;
+        }
+    }
 
     /// <summary>
     /// Grows an adding grab by <see cref="WandGrabRequest.GrowPx"/>, closes its gaps and drops its specks.
@@ -71,21 +81,15 @@ internal sealed class GrabShaper
             return null;
         }
 
-        var kept = new PixelMask(local.Width, local.Height);
-        foreach (var piece in pieces)
+        var kept = pieces[0].Clone();
+        foreach (var piece in pieces.Skip(1))
         {
             kept.UnionWith(piece);
         }
         if (request.IsRemove)
         {
             // Specks out, holes kept: only pixels the closed grab has and some kept piece covers.
-            for (var y = 0; y < local.Height; y++)
-            {
-                for (var x = 0; x < local.Width; x++)
-                {
-                    kept[x, y] = kept[x, y] && local[x, y];
-                }
-            }
+            kept.IntersectWith(local);
         }
 
         // Not null: `kept` contains the first piece, which has at least minPixels ≥ 1 pixels.
@@ -101,7 +105,7 @@ internal sealed class GrabShaper
     /// Whether an adding grab touches the region: some grabbed pixel lies within the gap-closing distance
     /// (twice the closing radius, the widest gap closing bridges) of the region's filled area.
     /// </summary>
-    public bool Touches(Region region) => Overlaps(_nearGrab, region);
+    public bool Touches(Region region) => Overlaps(NearGrab, region);
 
     /// <summary>Whether the grab shares at least one pixel with the region's filled area.</summary>
     public bool Overlaps(Region region) => Overlaps(_grab, region);
@@ -118,7 +122,7 @@ internal sealed class GrabShaper
         {
             for (var x = area.Left; x < area.Right; x++)
             {
-                if (raster[x, y] && piece.Mask[x - piece.Window.Left, y - piece.Window.Top])
+                if (raster.Mask[x - raster.Window.Left, y - raster.Window.Top] && piece.Mask[x - piece.Window.Left, y - piece.Window.Top])
                 {
                     return true;
                 }
@@ -129,7 +133,7 @@ internal sealed class GrabShaper
 
     /// <summary>
     /// The region with the grab added or removed: gaps the grab leaves are closed, specks dropped, and the
-    /// piece sharing most pixels with the region keeps its outline through <see cref="OutlineMerge.Merge"/>.
+    /// piece sharing most pixels with the region keeps its outline through <see cref="OutlineMerge.Merge(IReadOnlyList{RegionPoint}, WindowPiece, WindowPiece, int, int, int, int)"/>.
     /// The other pieces are returned for the caller to place.
     /// </summary>
     /// <remarks>
@@ -141,12 +145,13 @@ internal sealed class GrabShaper
     public Reshaped Reshape(Region region, bool isRemove)
     {
         var raster = Raster(region);
-        var nearWindow = _nearGrab.Window;
+        var nearGrab = NearGrab;
+        var nearWindow = nearGrab.Window;
         // Every pixel the result can have: the region's, an adding grab's, and gap closing's additions, which
         // lie within one radius of those.
         var reach = isRemove ? BoundsOf(region) : Union(BoundsOf(region), _grab.Window);
         var window = Pad(reach, _closingRadius + 1);
-        var old = Place(new WindowPiece(raster, WholeImage), window);
+        var old = Place(raster, window);
         var grab = Place(_grab, window);
 
         var combined = old.Clone();
@@ -169,7 +174,7 @@ internal sealed class GrabShaper
             {
                 for (var x = additions.Left; x < additions.Right; x++)
                 {
-                    if (closed[x - closeWindow.Left, y - closeWindow.Top] && _nearGrab.Mask[x - nearWindow.Left, y - nearWindow.Top])
+                    if (closed[x - closeWindow.Left, y - closeWindow.Top] && nearGrab.Mask[x - nearWindow.Left, y - nearWindow.Top])
                     {
                         combined[x - window.Left, y - window.Top] = true;
                     }
@@ -180,7 +185,10 @@ internal sealed class GrabShaper
         {
             combined.ExceptWith(grab);
         }
-        JoinDiagonalContacts(combined);
+        // Gap closing leaves a one-pixel diagonal line (a twig the 8-connected flood followed) as it is, and the
+        // trace touches itself all along such a line, so OutlineMerge could not stitch the user's corners in and
+        // would re-simplify the whole outline.
+        combined.JoinDiagonalContacts();
 
         var pieces = combined.Pieces(_minPiecePixels);
         if (pieces.Count == 0)
@@ -199,8 +207,8 @@ internal sealed class GrabShaper
             }
         }
 
-        var mainPiece = Place(new WindowPiece(pieces[main], window), WholeImage);
-        var outline = OutlineMerge.Merge(region.Points, raster, mainPiece, _closingRadius, RegionSet.MaxPoints);
+        var outline = OutlineMerge.Merge(
+            region.Points, raster, new WindowPiece(pieces[main], window), _width, _height, _closingRadius, RegionSet.MaxPoints);
         return new Reshaped(outline, [.. pieces.Where((_, i) => i != main).Select(p => new WindowPiece(p, window))]);
     }
 
@@ -211,51 +219,19 @@ internal sealed class GrabShaper
     /// </summary>
     public IReadOnlyList<RegionPoint> Outline(WindowPiece piece)
     {
-        var window = piece.Window;
-        var windowWidth = window.Right - window.Left;
-        var windowHeight = window.Bottom - window.Top;
         var joined = piece.Mask.Clone();
-        JoinDiagonalContacts(joined);
-        // Trace gives pixel corners on the window's grid; round back to whole pixels before moving them onto the image's.
-        var trace = OutlineTracer.Trace(joined)
-            .Select(p => new RegionPoint(
-                (Math.Round(p.X * windowWidth) + window.Left) / _width,
-                (Math.Round(p.Y * windowHeight) + window.Top) / _height))
-            .ToArray();
+        joined.JoinDiagonalContacts();
+        var trace = OutlineTracer.Trace(joined, piece.Window.Left, piece.Window.Top, _width, _height);
         return OutlineTracer.Simplify(trace, RegionSet.MaxPoints, 1, _width, _height);
     }
 
-    // Where two pixels touch only at a corner, adds one of the other two pixels of that 2 × 2 block. Gap
-    // closing leaves a one-pixel diagonal line (a twig the 8-connected flood followed) as it is, and the
-    // trace touches itself all along such a line, so OutlineMerge could not stitch the user's corners in
-    // and would re-simplify the whole outline.
-    private static void JoinDiagonalContacts(PixelMask mask)
-    {
-        for (var y = 0; y < mask.Height - 1; y++)
-        {
-            for (var x = 0; x < mask.Width - 1; x++)
-            {
-                var topLeft = mask[x, y];
-                var topRight = mask[x + 1, y];
-                var bottomLeft = mask[x, y + 1];
-                var bottomRight = mask[x + 1, y + 1];
-                if (topLeft && bottomRight && !topRight && !bottomLeft)
-                {
-                    mask[x + 1, y] = true;
-                }
-                else if (topRight && bottomLeft && !topLeft && !bottomRight)
-                {
-                    mask[x, y] = true;
-                }
-            }
-        }
-    }
-
-    private PixelMask Raster(Region region)
+    // The region's filled area on a window over its bounds, which hold every pixel it covers.
+    private WindowPiece Raster(Region region)
     {
         if (!_rasters.TryGetValue(region, out var raster))
         {
-            raster = PixelMask.Rasterize(region.Points, _width, _height);
+            var bounds = BoundsOf(region);
+            raster = new WindowPiece(PixelMask.Rasterize(region.Points, _width, _height, bounds), bounds);
             _rasters[region] = raster;
         }
         return raster;

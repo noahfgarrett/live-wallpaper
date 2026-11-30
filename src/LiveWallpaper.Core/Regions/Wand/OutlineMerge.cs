@@ -43,6 +43,29 @@ public static class OutlineMerge
     /// </exception>
     public static MergedOutline Merge(IReadOnlyList<RegionPoint> oldPoints, PixelMask oldMask, PixelMask newPiece, int closingRadius, int maxPoints)
     {
+        Validate(oldPoints, newPiece, closingRadius, maxPoints);
+        if (oldMask.Width != newPiece.Width || oldMask.Height != newPiece.Height)
+        {
+            throw new ArgumentException("Masks must have the same size.", nameof(oldMask));
+        }
+        var whole = new PixelRect(0, 0, newPiece.Width, newPiece.Height);
+        return MergeValidated(
+            oldPoints, new WindowPiece(oldMask, whole), new WindowPiece(newPiece, whole), newPiece.Width, newPiece.Height, closingRadius, maxPoints);
+    }
+
+    /// <summary>
+    /// <see cref="Merge(IReadOnlyList{RegionPoint}, PixelMask, PixelMask, int, int)"/> for masks that each cover only a
+    /// window of a <paramref name="width"/> × <paramref name="height"/> image; pixels outside a window are empty.
+    /// The result is the same as for the masks placed on the whole image.
+    /// </summary>
+    internal static MergedOutline Merge(IReadOnlyList<RegionPoint> oldPoints, WindowPiece oldMask, WindowPiece newPiece, int width, int height, int closingRadius, int maxPoints)
+    {
+        Validate(oldPoints, newPiece.Mask, closingRadius, maxPoints);
+        return MergeValidated(oldPoints, oldMask, newPiece, width, height, closingRadius, maxPoints);
+    }
+
+    private static void Validate(IReadOnlyList<RegionPoint> oldPoints, PixelMask newPiece, int closingRadius, int maxPoints)
+    {
         ArgumentOutOfRangeException.ThrowIfLessThan(oldPoints.Count, RegionGeometry.MinPoints, nameof(oldPoints));
         ArgumentOutOfRangeException.ThrowIfNegative(closingRadius);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxPoints, RegionGeometry.MinPoints);
@@ -50,18 +73,17 @@ public static class OutlineMerge
         {
             throw new ArgumentException("The new piece has no pixels.", nameof(newPiece));
         }
+    }
 
-        var changed = oldMask.Xor(newPiece);
-        if (changed.Count == 0)
+    private static MergedOutline MergeValidated(
+        IReadOnlyList<RegionPoint> oldPoints, WindowPiece oldMask, WindowPiece newPiece, int width, int height, int closingRadius, int maxPoints)
+    {
+        var zoneRadius = closingRadius + ZoneMarginPx;
+        if (ChangedZone.Around(oldMask, newPiece, width, height, zoneRadius) is not { } zone)
         {
             return new MergedOutline([.. oldPoints], WasFullySimplified: false);
         }
-
-        var width = newPiece.Width;
-        var height = newPiece.Height;
-        var zoneRadius = closingRadius + ZoneMarginPx;
-        var zone = ChangedZone.Around(changed, zoneRadius);
-        var trace = OutlineTracer.Trace(newPiece);
+        var trace = OutlineTracer.Trace(newPiece.Mask, newPiece.Window.Left, newPiece.Window.Top, width, height);
 
         // The trace runs clockwise, so stitching walks a clockwise copy of the old outline; a
         // counter-clockwise result is reversed back at the end, which keeps the old cyclic order.
@@ -130,7 +152,7 @@ public static class OutlineMerge
     // when one of them lies near the new piece: a thin spike rasterizes to no pixels, so when a removal
     // splits the region the tips of the dropped part's spikes never enter the zone, yet they belong to
     // the dropped part.
-    private static List<int> KeptCorners(RegionPoint[] corners, ChangedZone zone, PixelMask newPiece, int nearRadius)
+    private static List<int> KeptCorners(RegionPoint[] corners, ChangedZone zone, WindowPiece newPiece, int nearRadius)
     {
         var n = corners.Length;
         var isOutside = corners.Select(corner => !zone.Contains(corner)).ToArray();
@@ -151,7 +173,7 @@ public static class OutlineMerge
                 group.Add(i);
                 continue;
             }
-            if (group.Any(index => IsNear(newPiece, corners[index], nearRadius)))
+            if (group.Any(index => IsNear(newPiece, corners[index], nearRadius, zone.Width, zone.Height)))
             {
                 group.ForEach(index => isKept[index] = true);
             }
@@ -181,23 +203,26 @@ public static class OutlineMerge
 
     private static int PixelIndex(double value, int size) => Math.Clamp((int)Math.Floor(value), 0, size - 1);
 
-    // Whether a mask pixel lies within `radius` of the pixel containing the point: the same disc as
-    // PixelMask.Dilate, checked at one place instead of over the whole image.
-    private static bool IsNear(PixelMask mask, RegionPoint point, int radius)
+    // Whether a pixel of the piece lies within `radius` of the image pixel containing the point: the same disc
+    // as PixelMask.Dilate, checked at one place instead of over the whole image.
+    private static bool IsNear(WindowPiece piece, RegionPoint point, int radius, int width, int height)
     {
-        var x = PixelIndex(point.X * mask.Width, mask.Width);
-        var y = PixelIndex(point.Y * mask.Height, mask.Height);
+        var window = piece.Window;
+        var x = PixelIndex(point.X * width, width);
+        var y = PixelIndex(point.Y * height, height);
         for (var dy = -radius; dy <= radius; dy++)
         {
             var half = (int)Math.Floor(Math.Sqrt((radius * radius) - (dy * dy)));
             var row = y + dy;
-            if (row < 0 || row >= mask.Height)
+            if (row < Math.Max(0, window.Top) || row >= Math.Min(height, window.Bottom))
             {
                 continue;
             }
-            for (var column = Math.Max(0, x - half); column <= Math.Min(mask.Width - 1, x + half); column++)
+            var from = Math.Max(Math.Max(0, window.Left), x - half);
+            var to = Math.Min(Math.Min(width - 1, window.Right - 1), x + half);
+            for (var column = from; column <= to; column++)
             {
-                if (mask[column, row])
+                if (piece.Mask[column - window.Left, row - window.Top])
                 {
                     return true;
                 }
@@ -367,17 +392,28 @@ public static class OutlineMerge
 
         public int Height { get; }
 
-        // `changed` must have at least one pixel.
-        public static ChangedZone Around(PixelMask changed, int radius)
+        // Null when the masks hold the same pixels. Both are zero outside their windows, so the difference is
+        // worked out only over the two windows' union.
+        public static ChangedZone? Around(WindowPiece a, WindowPiece b, int width, int height, int radius)
         {
-            var bounds = changed.Bounds() ?? throw new ArgumentException("The changed mask has no pixels.", nameof(changed));
+            var union = new PixelRect(
+                Math.Min(a.Window.Left, b.Window.Left),
+                Math.Min(a.Window.Top, b.Window.Top),
+                Math.Max(a.Window.Right, b.Window.Right),
+                Math.Max(a.Window.Bottom, b.Window.Bottom));
+            var changed = PixelMask.Placed(a.Mask, a.Window.Left, a.Window.Top, union)
+                .Xor(PixelMask.Placed(b.Mask, b.Window.Left, b.Window.Top, union));
+            if (changed.Bounds() is not { } bounds)
+            {
+                return null;
+            }
             var window = new PixelRect(
-                Math.Max(0, bounds.Left - radius),
-                Math.Max(0, bounds.Top - radius),
-                Math.Min(changed.Width, bounds.Right + radius),
-                Math.Min(changed.Height, bounds.Bottom + radius));
-            var grown = PixelMask.Placed(changed, 0, 0, window).Dilate(radius);
-            return new ChangedZone(grown, window.Left, window.Top, changed.Width, changed.Height);
+                Math.Max(0, union.Left + bounds.Left - radius),
+                Math.Max(0, union.Top + bounds.Top - radius),
+                Math.Min(width, union.Left + bounds.Right + radius),
+                Math.Min(height, union.Top + bounds.Bottom + radius));
+            var grown = PixelMask.Placed(changed, union.Left, union.Top, window).Dilate(radius);
+            return new ChangedZone(grown, window.Left, window.Top, width, height);
         }
 
         // Whether the pixel containing the point (clamped to the image) is in the zone.
