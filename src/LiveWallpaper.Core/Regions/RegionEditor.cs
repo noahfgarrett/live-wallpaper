@@ -309,7 +309,9 @@ public sealed class RegionEditor
     /// inside; into the selected region if it touches it; into the topmost region it touches; else into new
     /// regions (with the default arrow in <see cref="RegionEditMode.Flow"/>). Pieces of an adding grab that end
     /// up apart from the receiving region become new regions too, unless they overlap another region already.
-    /// A removing grab takes from the selected region, or from every region it overlaps when none is selected;
+    /// A removing grab takes from every region it overlaps when none is selected; with a selection, from the
+    /// selected region if it overlaps it, else from the topmost region the stroke started inside if it overlaps
+    /// that, else from every region it overlaps;
     /// a region split apart becomes one region per piece, each with a copy of its arrow, and a region removed
     /// entirely is deleted. New regions beyond <see cref="RegionSet.MaxRegions"/> are left out, smallest first.
     /// The receiving region (or the first new one) becomes selected.
@@ -327,7 +329,7 @@ public sealed class RegionEditor
             return new GrabOutcome.Unchanged();
         }
 
-        var edit = request.IsRemove ? RemoveGrab(shaper) : AddGrab(shaper, request);
+        var edit = request.IsRemove ? RemoveGrab(shaper, request.StartImage) : AddGrab(shaper, request);
         var next = _working with { Regions = edit.Regions };
         if (next.Equals(_working))
         {
@@ -500,9 +502,44 @@ public sealed class RegionEditor
         return null;
     }
 
-    private GrabEdit RemoveGrab(GrabShaper shaper)
+    // Which regions a removing grab takes from: with nothing selected, every region it overlaps. With a
+    // selection: the selected region if the grab overlaps it, else the topmost region the stroke started inside
+    // if the grab overlaps that, else every region the grab overlaps.
+    private bool[] RemoveTargets(GrabShaper shaper, RegionPoint startImage)
     {
         var regions = _working.Regions;
+        var targets = new bool[regions.Count];
+        if (SelectedRegion is { } selected)
+        {
+            if (shaper.Overlaps(regions[selected]))
+            {
+                targets[selected] = true;
+                return targets;
+            }
+            for (var i = regions.Count - 1; i >= 0; i--)
+            {
+                if (RegionGeometry.ContainsPoint(regions[i].Points, startImage))
+                {
+                    if (shaper.Overlaps(regions[i]))
+                    {
+                        targets[i] = true;
+                        return targets;
+                    }
+                    break;
+                }
+            }
+        }
+        for (var i = 0; i < regions.Count; i++)
+        {
+            targets[i] = shaper.Overlaps(regions[i]);
+        }
+        return targets;
+    }
+
+    private GrabEdit RemoveGrab(GrabShaper shaper, RegionPoint startImage)
+    {
+        var regions = _working.Regions;
+        var targets = RemoveTargets(shaper, startImage);
         var kept = new List<Region>();
         var splits = new List<NewPiece>();
         int? selected = null;
@@ -510,8 +547,7 @@ public sealed class RegionEditor
         for (var i = 0; i < regions.Count; i++)
         {
             var region = regions[i];
-            var isTarget = (SelectedRegion is null || SelectedRegion == i) && shaper.Overlaps(region);
-            if (!isTarget)
+            if (!targets[i])
             {
                 selected = i == SelectedRegion ? kept.Count : selected;
                 kept.Add(region);

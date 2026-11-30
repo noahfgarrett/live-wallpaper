@@ -278,6 +278,62 @@ public sealed class RegionEditorGrabTests
         Assert.Equal(1, editor.SelectedRegion);
     }
 
+    // A small region top left, and two the bottom strip (y ≥ 358 px) cuts: B on the right, C on the left.
+    private static (Region A, Region B, Region C) ThreeRegions() =>
+        (Square(0.1, 0.1, 0.3, 0.3), Square(0.5, 0.2, 0.9, 0.8), Square(0.05, 0.45, 0.4, 0.85));
+
+    [Fact]
+    public void RemoveWithNothingSelected_StartedInsideARegion_StillTakesFromEveryOverlappedRegion()
+    {
+        var (a, b, c) = ThreeRegions();
+        var editor = Editor(RegionEditMode.Free, a, b, c);
+
+        editor.ApplyGrab(Remove(Box(0, 358, Px, Px), new(0.7, 0.75)));
+
+        Assert.Equal(a, editor.State.Regions[0]);
+        Assert.All(editor.State.Regions.Skip(1), r => Assert.True(BoundsPx(r).Bottom <= 358, $"Region still reaches {BoundsPx(r).Bottom}."));
+    }
+
+    [Fact]
+    public void RemoveMissingTheSelection_TakesFromTheRegionItStartedInside()
+    {
+        var (a, b, c) = ThreeRegions();
+        var editor = Editor(RegionEditMode.Free, a, b, c);
+        Select(editor, new(0.2, 0.2));
+
+        editor.ApplyGrab(Remove(Box(0, 358, Px, Px), new(0.7, 0.75)));
+
+        Assert.Equal([a, c], [editor.State.Regions[0], editor.State.Regions[2]]);
+        Assert.True(BoundsPx(editor.State.Regions[1]).Bottom <= 358, $"B still reaches {BoundsPx(editor.State.Regions[1]).Bottom}.");
+    }
+
+    [Fact]
+    public void RemoveMissingTheSelection_StartedOutsideEveryRegion_TakesFromEveryOverlappedRegion()
+    {
+        var (a, b, c) = ThreeRegions();
+        var editor = Editor(RegionEditMode.Free, a, b, c);
+        Select(editor, new(0.2, 0.2));
+
+        editor.ApplyGrab(Remove(Box(0, 358, Px, Px), new(0.45, 0.9)));
+
+        Assert.Equal(a, editor.State.Regions[0]);
+        Assert.All(editor.State.Regions.Skip(1), r => Assert.True(BoundsPx(r).Bottom <= 358, $"Region still reaches {BoundsPx(r).Bottom}."));
+    }
+
+    [Fact]
+    public void RemoveOverlappingTheSelection_TakesOnlyFromItEvenWhenStartedInsideAnother()
+    {
+        var (a, b, c) = ThreeRegions();
+        var editor = Editor(RegionEditMode.Free, a, b, c);
+        Select(editor, new(0.2, 0.6));
+
+        editor.ApplyGrab(Remove(Box(0, 358, Px, Px), new(0.7, 0.75)));
+
+        Assert.Equal([a, b], [editor.State.Regions[0], editor.State.Regions[1]]);
+        Assert.True(BoundsPx(editor.State.Regions[2]).Bottom <= 358);
+        Assert.Equal(2, editor.SelectedRegion);
+    }
+
     [Fact]
     public void RemoveMissingEveryRegion_IsUnchanged()
     {
