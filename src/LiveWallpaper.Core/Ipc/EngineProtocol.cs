@@ -2,7 +2,7 @@ namespace LiveWallpaper.Core.Ipc;
 
 public static class EngineProtocol
 {
-    public const int Current = 1;
+    public const int Current = 2;
 
     public static bool NeedsReplacement(EngineStatus status) => status.ProtocolVersion < Current;
 }

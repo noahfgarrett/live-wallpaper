@@ -12,6 +12,7 @@ public partial class SettingsView : UserControl
     private readonly EngineConnection _engine;
     private readonly StartupRegistration _startup = new();
     private bool _loading;
+    private AppSettings _loaded = new();
 
     public SettingsView(EngineConnection engine)
     {
@@ -35,6 +36,7 @@ public partial class SettingsView : UserControl
         KeepRunning.IsEnabled = FrameRate.IsEnabled = DefaultScaling.IsEnabled = status is not null;
         if (status is not null)
         {
+            _loaded = status.Settings;
             KeepRunning.IsChecked = status.Settings.KeepRunningWhenAppCloses;
             Select(FrameRate, status.Settings.FrameRate.ToString());
             Select(DefaultScaling, status.Settings.DefaultScaling.ToString());
@@ -76,7 +78,9 @@ public partial class SettingsView : UserControl
         var request = new SetPreferences(
             Enum.TryParse<FrameRateMode>(SelectedTag(FrameRate), out var fps) ? fps : FrameRateMode.Fps60,
             Enum.TryParse<WallpaperScaling>(SelectedTag(DefaultScaling), out var scaling) ? scaling : WallpaperScaling.Fill,
-            KeepRunning.IsChecked == true);
+            KeepRunning.IsChecked == true,
+            _loaded.CheckForUpdatesOnOpen,
+            _loaded.SkipTestBuilds);
         var response = await _engine.SendAsync(request, CancellationToken.None);
         ErrorText.Text = response switch
         {

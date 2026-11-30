@@ -32,7 +32,12 @@ public sealed record UpdateRegions(Guid LibraryItemId, EffectKind Effect, Region
 
 public sealed record SetPaused(bool Paused) : EngineRequest;
 
-public sealed record SetPreferences(FrameRateMode FrameRate, WallpaperScaling DefaultScaling, bool KeepRunningWhenAppCloses) : EngineRequest;
+public sealed record SetPreferences(
+    FrameRateMode FrameRate,
+    WallpaperScaling DefaultScaling,
+    bool KeepRunningWhenAppCloses,
+    bool CheckForUpdatesOnOpen,
+    bool SkipTestBuilds) : EngineRequest;
 
 public sealed record GetStatus : EngineRequest;
 
