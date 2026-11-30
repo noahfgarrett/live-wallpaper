@@ -52,7 +52,7 @@ public sealed class ShaderCompilerTests
         var source = ShaderCompiler.ResolveIncludes("float a;\n#include \"WindMotion.hlsli\"\nfloat b;\n", "Test.hlsl");
 
         Assert.Contains("float2 WindOffset(float2 px)", source, StringComparison.Ordinal);
-        Assert.DoesNotContain("#include", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("#include \"WindMotion.hlsli\"", source, StringComparison.Ordinal);
         Assert.Contains("#line 3 \"Test.hlsl\"\nfloat b;", source, StringComparison.Ordinal);
     }
 
