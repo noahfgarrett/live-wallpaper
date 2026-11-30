@@ -82,7 +82,10 @@ internal sealed class GrabShaper
             local = local.Dilate(grow);
         }
         // The desktop shows nothing past the limit, so neither the grab nor the wind margin reaches past it.
-        local = Place(new WindowPiece(Place(new WindowPiece(local, window), limit), limit), window);
+        if (limit != window)
+        {
+            local = Place(new WindowPiece(Place(new WindowPiece(local, window), limit), limit), window);
+        }
         local = local.Close(radius);
         var pieces = local.Pieces(minPixels);
         if (pieces.Count == 0)
