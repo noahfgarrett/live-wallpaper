@@ -467,6 +467,26 @@ public sealed class RegionEditorGrabTests
     }
 
     [Fact]
+    public void NewRegionWithADiagonalTwig_KeepsTheDiscsShape()
+    {
+        var editor = Editor(RegionEditMode.Free);
+        var twig = new PixelMask(Px, Px);
+        for (var k = 0; k <= 30; k++)
+        {
+            twig[298 + k, 298 + k] = true;
+        }
+        var grab = Union(Disc(256, 256, 60), twig);
+        // The joined piece: every pixel of the grab plus about one per diagonal step of the twig outside the disc.
+        var joinedPixels = grab.Count + 30;
+
+        editor.ApplyGrab(Add(grab, new(0.5, 0.5)));
+
+        var region = Assert.Single(editor.State.Regions);
+        Assert.True(region.Points.Count >= 20, $"Only {region.Points.Count} corners.");
+        Assert.InRange(Area(region) * Px * Px, joinedPixels * 0.95, joinedPixels * 1.05);
+    }
+
+    [Fact]
     public void EveryProducedRegion_IsValid()
     {
         var editor = Editor(RegionEditMode.Flow);

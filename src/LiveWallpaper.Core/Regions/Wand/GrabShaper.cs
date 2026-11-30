@@ -196,14 +196,20 @@ internal sealed class GrabShaper
         return new Reshaped(outline, [.. pieces.Where((_, i) => i != main).Select(p => new WindowPiece(p, window))]);
     }
 
-    /// <summary>The piece's traced outer boundary, simplified to at most <see cref="RegionSet.MaxPoints"/> corners.</summary>
+    /// <summary>
+    /// The piece's traced outer boundary, simplified to at most <see cref="RegionSet.MaxPoints"/> corners.
+    /// Diagonal-only contacts are joined first: a ring touching itself along a one-pixel twig would make
+    /// Simplify raise its tolerance until the twig vanished, flattening the whole shape with it.
+    /// </summary>
     public IReadOnlyList<RegionPoint> Outline(WindowPiece piece)
     {
         var window = piece.Window;
         var windowWidth = window.Right - window.Left;
         var windowHeight = window.Bottom - window.Top;
+        var joined = piece.Mask.Clone();
+        JoinDiagonalContacts(joined);
         // Trace gives pixel corners on the window's grid; round back to whole pixels before moving them onto the image's.
-        var trace = OutlineTracer.Trace(piece.Mask)
+        var trace = OutlineTracer.Trace(joined)
             .Select(p => new RegionPoint(
                 (Math.Round(p.X * windowWidth) + window.Left) / _width,
                 (Math.Round(p.Y * windowHeight) + window.Top) / _height))
