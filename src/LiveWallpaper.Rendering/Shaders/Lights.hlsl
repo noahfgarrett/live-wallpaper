@@ -72,6 +72,41 @@ float Env(float e)
     return exp(-(e - Rise) / Decay);
 }
 
+// Where the photo's content at rest point x0 shows under the wind. Wind.hlsl draws photo(px - WindOffset(px)), so it
+// shows at the q that solves q = x0 + WindOffset(q); WindOffset(x0) alone misses it by about the offset times its
+// gradient (several pixels at full sway). Three fixed-point steps, which converge while the gradient stays below 1,
+// then two secant steps along the last step, which still converge fast where the gradient nears 1. The secant slope is
+// clamped so a step can never run away: the residual's slope along the step is (gradient - 1), in [-2, -0.1].
+float2 WindShownAt(float2 x0)
+{
+    float2 q = x0;
+    float2 qPrev = x0;
+    float2 rPrev = float2(0.0, 0.0);
+    [unroll]
+    for (int i = 0; i < 3; i++)
+    {
+        float2 r = x0 + WindOffset(q) - q;
+        qPrev = q;
+        rPrev = r;
+        q += r;
+    }
+    [unroll]
+    for (int j = 0; j < 2; j++)
+    {
+        float2 r = x0 + WindOffset(q) - q;
+        float2 d = q - qPrev;
+        float dd = dot(d, d);
+        if (dd > 1e-6)
+        {
+            float slope = clamp(dot(r - rPrev, d) / dd, -2.0, -0.1);
+            qPrev = q;
+            rPrev = r;
+            q -= r / slope;
+        }
+    }
+    return q;
+}
+
 // Where in cycle k a bulb's twinkle starts, as a fraction of the cycle.
 float CycleStart(uint id, uint k)
 {
@@ -106,11 +141,9 @@ VSOut VSMain(uint vertexId : SV_VertexID, uint instance : SV_InstanceID)
     float2 centre = imageDest.xy + float2(bulb.x, bulb.y) * imageDest.zw;
     if (windOn > 0.5)
     {
-        float4 field = WindFieldAt(centre);
-        if (field.z > 0.0)
-        {
-            centre += WindOffset(centre) * WindWeight(centre, field);
-        }
+        // The photo blends its displaced copy in by the weight where it shows, so the bulb moves that share of the way.
+        float2 shown = WindShownAt(centre);
+        centre += (shown - centre) * WindWeight(shown, WindFieldAt(shown));
     }
 
     float r = max(bulb.radius * imageDest.w, MinRadiusPx);

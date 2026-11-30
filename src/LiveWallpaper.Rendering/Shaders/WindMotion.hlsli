@@ -1,5 +1,5 @@
-// Shared wind motion (docs/effects-model.md, "Wind"). Wind.hlsl displaces the photo with it, and Lights.hlsl moves each
-// bulb by the same amount, so a bulb on a swaying tree moves exactly as the tree's pixels do.
+// Shared wind motion (docs/effects-model.md, "Wind"). Wind.hlsl displaces the photo with it, and Lights.hlsl solves it
+// for where each bulb's pixels show (WindShownAt), so a bulb on a swaying tree moves exactly as the tree's pixels do.
 // ShaderCompiler inlines this file. Before the #include, the shader must declare SamplerState linearClamp and include
 // Noise.hlsli (includes are one level deep, so this file cannot include it). Bind the wind constants at b1, the wind
 // region mask at t1 and the wind field at t2 (WindEffect.Published carries all three).

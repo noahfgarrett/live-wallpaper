@@ -245,12 +245,16 @@ public sealed class LightsEffectTests
         Assert.True(farthest >= 2, $"the bulb moved at most {farthest:F2} px");
     }
 
-    [Fact]
-    public void Lights_BulbInWindRegion_MovesWithThePhoto()
+    [Theory]
+    // Flutter off: its fine noise would smear the photo's dot rather than move it.
+    [InlineData(50, 0, 1.5)]
+    // Full sway with some flutter: the dot rocks tens of pixels, so evaluating the offset at the bulb's rest point instead
+    // of where the photo's dot shows would miss by several pixels (WindShownAt in Lights.hlsl).
+    [InlineData(100, 40, 2.0)]
+    public void Lights_BulbInWindRegion_MovesWithThePhoto(double swayPct, double flutterPct, double tolerancePx)
     {
         WindowsOnly.Require();
-        // Flutter off: its fine noise would smear the photo's dot rather than move it.
-        var windy = new WindSettings(Enabled: true, SwayPct: 50, GustsPct: 100, FlutterPct: 0);
+        var windy = new WindSettings(Enabled: true, SwayPct: swayPct, GustsPct: 100, FlutterPct: flutterPct);
         using var photo = new Rig(Dot());
         photo.AddWind(windy);
         using var rig = new Rig(Uniform());
@@ -263,7 +267,7 @@ public sealed class LightsEffectTests
             worst = Math.Max(worst, Distance(CentreOfLight(rig.RenderAt(t)), CentreOfLight(photo.RenderAt(t))));
         }
 
-        Assert.True(worst <= 1.5, $"the bulb was {worst:F2} px from the photo's dot");
+        Assert.True(worst <= tolerancePx, $"the bulb was {worst:F2} px from the photo's dot");
     }
 
     [Fact]

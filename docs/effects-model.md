@@ -157,7 +157,7 @@ The bead is placed so it stays inside its cell.
 - **The mask channel:** read the mask from the channel that actually carries the feathered coverage. In the app that's `.r` of the single-channel `RegionMask` texture, as Water reads it; its feather is the region set's Soft edge (σ = featherPx / 2). The spike's mask was a blurred canvas fill whose colour is white everywhere it drew, so its coverage was only in `.a`. Reading `.r` there gave 1 everywhere: no feather and a hard seam at the region's edge.
 - `scale` is `WindFrameConstants.Scale` (target height / 1080). The spike used the displayed image height / 1080, which is the same for an image that isn't cropped vertically.
 
-**Swaying bulbs:** Lights evaluates the same `offset × weight` at each bulb's centre (same field, mask and gust phases), via the shared `WindMotion.hlsli`.
+**Swaying bulbs:** Lights moves each bulb with the same motion (same field, mask and phases, via the shared `WindMotion.hlsli`); see Lights, Sprite.
 
 ## Lights
 
@@ -198,7 +198,11 @@ The bead is placed so it stays inside its cell.
 - Hash, Rnd and Noise are Water's.
 
 **Sprite** (`DrawInstanced(4, bulbCount)`, additive `ONE, ONE`, so never darker than the photo):
-- Centre: `ImageDest.xy + (x, y) × ImageDest.zw`, plus the wind `offset × weight` at that point when Wind is on.
+- Centre: the rest point `x0 = ImageDest.xy + (x, y) × ImageDest.zw`, moved by the wind when Wind is on (`WindShownAt` in Lights.hlsl):
+  - The photo shows `photo(px − offset(px))`, so the bulb's pixels show at the `q*` that solves `q* = x0 + offset(q*)`, not at `x0 + offset(x0)`. The difference is about the offset times its gradient: at full sway, tens of pixels of swing are off by several pixels, and the bulb slides off its branch.
+  - Solve: three fixed-point steps `q ← x0 + offset(q)` from `q = x0` (they converge while the gradient stays below 1, at that rate), then two secant steps along the last step: with residual `r(q) = x0 + offset(q) − q`, step `d` and residual change `Δr`, `slope = clamp(Δr · d / |d|², −2, −0.1)` and `q ← q − r / slope`. The secant still converges quickly where the gradient nears 1; the clamp stops a step running away. Five offset evaluations per vertex.
+  - Centre `= x0 + (q* − x0) × weight(q*)`: the photo blends its moved copy in by the weight where it shows.
+  - In a CPU model of the shader on the Lights test's wind box (Sway 100, Flutter 40), the solve lands within 0.5 px of the photo dot's centroid where evaluating at `x0` missed by up to 26 px.
 - `r = max(radius × ImageDest.w, 0.75)` px.
 - Core radius `Rc = r × (1 + 0.6† × level)`: the bulb swells by up to 60 % at the peak (coreGrow, a spike addition). Its core is usually clipped already, so the core boost alone changes nothing visible.
 - Halo radius `Rh = r × (2 + 5 × intensity)`, with `intensity = IntensityPct / 100`.
