@@ -21,7 +21,7 @@ public static class UpdatePackage
     public static UpdateFailure? Extract(string zipPath, string stagingDirectory, ReleaseVersion expected,
         int maxEntries = MaxEntries, long maxExpandedBytes = MaxExpandedBytes)
     {
-        var staging = Path.GetFullPath(stagingDirectory);
+        var staging = Path.TrimEndingDirectorySeparator(Path.GetFullPath(stagingDirectory));
         UpdateFailure? result;
         try
         {
@@ -109,6 +109,10 @@ public static class UpdatePackage
 
         return VersionMatches(Path.Combine(staging, VersionedAssembly), expected) ? null : UpdateFailure.NotABuild;
     }
+
+    /// <summary>True while every required file is still in the staging folder (antivirus may quarantine one after extraction).</summary>
+    public static bool HasRequiredFiles(string stagingDirectory) =>
+        RequiredFiles.All(file => File.Exists(Path.Combine(stagingDirectory, file)));
 
     private static bool VersionMatches(string assemblyPath, ReleaseVersion expected)
     {

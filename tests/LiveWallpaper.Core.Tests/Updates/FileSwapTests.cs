@@ -254,17 +254,19 @@ public sealed class FileSwapTests : IDisposable
 
     [Theory]
     [InlineData("not json")]
-    [InlineData("""{"oldVersion":"0.5.0","newVersion":"0.5.1","paths":["../x"],"state":"Swapping"}""")]
-    [InlineData("""{"oldVersion":"0.5.0","newVersion":"0.5.1","paths":["a\\b"],"state":"Swapping"}""")]
-    [InlineData("""{"oldVersion":"0.5.0","newVersion":"0.5.1","paths":[""],"state":"Swapping"}""")]
-    [InlineData("""{"oldVersion":"0.5.0","newVersion":"banana","paths":["a"],"state":"Installed"}""")]
+    [InlineData("""{"oldVersion":"0.5.0","newVersion":"0.5.1","paths":["../x"],"replaced":[],"state":"Swapping"}""")]
+    [InlineData("""{"oldVersion":"0.5.0","newVersion":"0.5.1","paths":["a\\b"],"replaced":[],"state":"Swapping"}""")]
+    [InlineData("""{"oldVersion":"0.5.0","newVersion":"0.5.1","paths":[""],"replaced":[],"state":"Swapping"}""")]
+    [InlineData("""{"oldVersion":"0.5.0","newVersion":"banana","paths":["a"],"replaced":[],"state":"Installed"}""")]
     [InlineData("""{"paths":["a"]}""")]
+    [InlineData("""{"oldVersion":"0.5.0","newVersion":"0.5.1","paths":["a"],"replaced":["b"],"state":"Swapping"}""")]
+    [InlineData("""{"oldVersion":"0.5.0","newVersion":"0.5.1","paths":["a"],"state":"Swapping"}""")]
     [InlineData("rooted")]
     public void Recover_BadJournal_TouchesNothing(string journal)
     {
         var swap = Swapper();
         var text = journal == "rooted"
-            ? $$"""{"oldVersion":"0.5.0","newVersion":"0.5.1","paths":[{{JsonSerializer.Serialize(Path.Combine(App, "LiveWallpaper.exe"))}}],"state":"Swapping"}"""
+            ? $$"""{"oldVersion":"0.5.0","newVersion":"0.5.1","paths":[{{JsonSerializer.Serialize(Path.Combine(App, "LiveWallpaper.exe"))}}],"replaced":[],"state":"Swapping"}"""
             : journal;
         Write(".update/swap.json", text);
         var before = AppFiles();
@@ -286,6 +288,65 @@ public sealed class FileSwapTests : IDisposable
 
         swap.Finish();
         Assert.False(swap.HasJournal);
+    }
+
+    [Fact]
+    public void Recover_AppDirectoryWithTrailingSeparator_IsReadyToFinish()
+    {
+        // AppContext.BaseDirectory, which the app passes, ends with a separator.
+        var swap = new FileSwap(App + Path.DirectorySeparatorChar, retries: 3, retryDelay: Fast);
+        swap.Swap(Old, New);
+
+        Assert.IsType<Recovery.ReadyToFinish>(swap.Recover(New));
+    }
+
+    [Fact]
+    public void Recover_AppDirectoryWithTrailingSeparator_RollsBackInterruptedSwap()
+    {
+        var before = AppFiles();
+        var crashing = new FileSwap(App + Path.DirectorySeparatorChar, retries: 3, retryDelay: Fast,
+            move: FailingAt(2, () => new InvalidOperationException("power cut")));
+        Assert.Throws<InvalidOperationException>(() => crashing.Swap(Old, New));
+
+        var recovery = new FileSwap(App + Path.DirectorySeparatorChar, retries: 3, retryDelay: Fast).Recover(New);
+
+        Assert.IsType<Recovery.RolledBack>(recovery);
+        Assert.Equal(before, AppFiles());
+    }
+
+    [Fact]
+    public void Swap_RollBack_LeavesUntouchedOriginalAlone_WhenItsStagedCopyVanished()
+    {
+        // Antivirus quarantines a staged file while the swap runs: a later path's original must survive the rollback.
+        Write("zz.dll", "old-zz");
+        Write(".update/new/zz.dll", "new-zz");
+        var before = AppFiles();
+        var swap = Swapper((source, destination) =>
+        {
+            if (source.EndsWith("LiveWallpaper.exe", StringComparison.Ordinal) && destination.Contains("backup", StringComparison.Ordinal))
+            {
+                File.Delete(Path.Combine(App, ".update", "new", "zz.dll"));
+                throw new IOException("exe in use");
+            }
+            DefaultMove(source, destination);
+        });
+
+        Assert.IsType<SwapOutcome.RolledBack>(swap.Swap(Old, New));
+        Assert.Equal(before, AppFiles());
+    }
+
+    [Fact]
+    public void Recover_Swapping_LeavesUntouchedOriginalAlone_WhenItsStagedCopyVanished()
+    {
+        Write("zz.dll", "old-zz");
+        Write(".update/new/zz.dll", "new-zz");
+        var before = AppFiles();
+        var crashing = Swapper(FailingAt(1, () => new InvalidOperationException("power cut")));
+        Assert.Throws<InvalidOperationException>(() => crashing.Swap(Old, New));
+        File.Delete(Path.Combine(App, ".update", "new", "zz.dll"));
+
+        Assert.IsType<Recovery.RolledBack>(Swapper().Recover(New));
+        Assert.Equal(before, AppFiles());
     }
 
     [Fact]

@@ -148,6 +148,9 @@ public partial class SettingsView : UserControl
                 case UpdateProgress.Downloading downloading when _update is UpdateUi.Downloading:
                     Show(new UpdateUi.Downloading(offer, downloading.Received, downloading.Total));
                     break;
+                case UpdateProgress.Verifying when _update is UpdateUi.Downloading:
+                    Show(new UpdateUi.Verifying());
+                    break;
                 case UpdateProgress.Installing:
                     _setUpdating(true);
                     Show(new UpdateUi.Installing());
@@ -207,6 +210,7 @@ public partial class SettingsView : UserControl
             UpdateUi.UpToDate => ("You're up to date.", false),
             UpdateUi.Available available => ($"{available.Offer.Version} is available: {available.Offer.Title}.", false),
             UpdateUi.Downloading downloading => ($"Downloading {Megabytes(downloading.Received)} of {Megabytes(downloading.Total)} MB", true),
+            UpdateUi.Verifying => ("Checking the download…", true),
             UpdateUi.Installing => ("Installing. Live Wallpaper will restart.", true),
             UpdateUi.Failed failed => (failed.Message, false),
             UpdateUi.Updated updated => ($"Updated to {updated.Version}.", false),
@@ -216,9 +220,9 @@ public partial class SettingsView : UserControl
         UpdateStatus.Visibility = status.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         CheckButton.IsEnabled = !isBusy;
         OfferActions.Visibility = state is UpdateUi.Available ? Visibility.Visible : Visibility.Collapsed;
-        DownloadRow.Visibility = state is UpdateUi.Downloading or UpdateUi.Installing ? Visibility.Visible : Visibility.Collapsed;
+        DownloadRow.Visibility = state is UpdateUi.Downloading or UpdateUi.Verifying or UpdateUi.Installing ? Visibility.Visible : Visibility.Collapsed;
         CancelButton.IsEnabled = state is UpdateUi.Downloading;
-        DownloadProgress.IsIndeterminate = state is UpdateUi.Installing;
+        DownloadProgress.IsIndeterminate = state is UpdateUi.Verifying or UpdateUi.Installing;
         DownloadProgress.Value = state is UpdateUi.Downloading { Total: > 0 } d ? (double)d.Received / d.Total : 0;
     }
 
@@ -253,6 +257,8 @@ public partial class SettingsView : UserControl
         public sealed record Available(UpdateOffer Offer) : UpdateUi;
 
         public sealed record Downloading(UpdateOffer Offer, long Received, long Total) : UpdateUi;
+
+        public sealed record Verifying : UpdateUi;
 
         public sealed record Installing : UpdateUi;
 

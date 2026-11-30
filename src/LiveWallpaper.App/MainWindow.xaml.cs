@@ -171,6 +171,12 @@ public partial class MainWindow : Wpf.Ui.Controls.FluentWindow
 
     protected override void OnClosing(CancelEventArgs e)
     {
+        if (_updates.IsInstalling && !_updates.IsRestarting)
+        {
+            // The files are being swapped; closing now would leave the folder for the next start to undo.
+            e.Cancel = true;
+            return;
+        }
         base.OnClosing(e);
         _statusTimer.Stop();
         _editor?.Close();

@@ -12,7 +12,8 @@ public sealed class FileSwap(string appDirectory, int retries = 5, TimeSpan? ret
 {
     public const string UpdateFolderName = ".update";
 
-    private readonly string _app = Path.GetFullPath(appDirectory);
+    // AppContext.BaseDirectory ends with a separator; without trimming, the journal's inside-the-folder check fails.
+    private readonly string _app = Path.TrimEndingDirectorySeparator(Path.GetFullPath(appDirectory));
     private readonly TimeSpan _retryDelay = retryDelay ?? TimeSpan.FromMilliseconds(200);
     private readonly Action<string, string> _move = move ?? ((source, destination) => File.Move(source, destination, overwrite: false));
 
@@ -41,7 +42,8 @@ public sealed class FileSwap(string appDirectory, int retries = 5, TimeSpan? ret
             .Select(file => Path.GetRelativePath(NewDirectory, file).Replace(Path.DirectorySeparatorChar, '/'))
             .Order(StringComparer.Ordinal)
             .ToList();
-        WriteJournal(new SwapJournal(oldVersion.ToString(), newVersion.ToString(), paths, SwapState.Swapping));
+        var replaced = paths.Where(path => File.Exists(AppFile(path))).ToList();
+        WriteJournal(new SwapJournal(oldVersion.ToString(), newVersion.ToString(), paths, replaced, SwapState.Swapping));
         Log.Info("update", $"event=swap-start from={oldVersion} to={newVersion} files={paths.Count}");
 
         foreach (var path in paths)
@@ -58,11 +60,11 @@ public sealed class FileSwap(string appDirectory, int retries = 5, TimeSpan? ret
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 Log.Error("update", $"event=swap-move-failed path={path}", ex);
-                return RollBack(paths) ? new SwapOutcome.RolledBack(path) : new SwapOutcome.RollbackFailed(path);
+                return RollBack(paths, replaced.ToHashSet(StringComparer.Ordinal)) ? new SwapOutcome.RolledBack(path) : new SwapOutcome.RollbackFailed(path);
             }
         }
 
-        WriteJournal(new SwapJournal(oldVersion.ToString(), newVersion.ToString(), paths, SwapState.Installed));
+        WriteJournal(new SwapJournal(oldVersion.ToString(), newVersion.ToString(), paths, replaced, SwapState.Installed));
         Log.Info("update", "event=swap-installed");
         return new SwapOutcome.Installed();
     }
@@ -88,7 +90,7 @@ public sealed class FileSwap(string appDirectory, int retries = 5, TimeSpan? ret
         {
             case SwapState.Swapping:
                 Log.Info("update", "event=recover-interrupted-swap");
-                return RollBack(journal.Paths) ? new Recovery.RolledBack() : new Recovery.RollbackFailed();
+                return RollBack(journal.Paths, journal.Replaced) ? new Recovery.RolledBack() : new Recovery.RollbackFailed();
             case SwapState.Installed when journal.NewVersion == running:
                 return new Recovery.ReadyToFinish(journal.NewVersion);
             case SwapState.Installed:
@@ -104,11 +106,13 @@ public sealed class FileSwap(string appDirectory, int retries = 5, TimeSpan? ret
     public bool Finish() => DeleteUpdateDirectory("finished");
 
     /// <summary>
-    /// Undoes the swap of <paramref name="paths"/> using only what is on disk, so it works after a crash too. For each path, a
-    /// staged file still in <c>new</c> means its new file never moved in; otherwise the new file is moved back to <c>new</c>.
-    /// Then any backed-up original is moved back. True when the folder is restored and the update folder removed.
+    /// Undoes the swap of <paramref name="paths"/> from what is on disk plus the journal, so it works after a crash too.
+    /// A path that had an original was swapped only if its backup exists: then the new file (if it moved in) goes back to
+    /// <c>new</c> and the original comes back. A path with no original was swapped only if it now exists in the app folder.
+    /// Anything else is left alone, so an untouched original is never moved, even if its staged copy vanished.
+    /// True when the folder is restored and the update folder removed (journal first, so a half-deleted folder can't replay this).
     /// </summary>
-    private bool RollBack(IReadOnlyList<string> paths)
+    private bool RollBack(IReadOnlyList<string> paths, IReadOnlySet<string> replaced)
     {
         try
         {
@@ -118,15 +122,24 @@ public sealed class FileSwap(string appDirectory, int retries = 5, TimeSpan? ret
                 var app = AppFile(path);
                 var staged = NewFile(path);
                 var backup = BackupFile(path);
-                if (!File.Exists(staged) && File.Exists(app))
+                if (replaced.Contains(path))
+                {
+                    if (!File.Exists(backup))
+                    {
+                        continue;
+                    }
+                    if (File.Exists(app) && !File.Exists(staged))
+                    {
+                        Move(app, staged);
+                    }
+                    Move(backup, app);
+                }
+                else if (File.Exists(app))
                 {
                     Move(app, staged);
                 }
-                if (File.Exists(backup))
-                {
-                    Move(backup, app);
-                }
             }
+            File.Delete(JournalPath);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -204,7 +217,11 @@ public sealed class FileSwap(string appDirectory, int retries = 5, TimeSpan? ret
             }
             paths.Add(path);
         }
-        return new ValidJournal(newVersion, paths, journal.State);
+        if (journal.Replaced is not { } rawReplaced || rawReplaced.Any(path => path is null || !paths.Contains(path, StringComparer.Ordinal)))
+        {
+            return null;
+        }
+        return new ValidJournal(newVersion, paths, rawReplaced.OfType<string>().ToHashSet(StringComparer.Ordinal), journal.State);
     }
 
     private bool DeleteUpdateDirectory(string reason)
@@ -225,5 +242,5 @@ public sealed class FileSwap(string appDirectory, int retries = 5, TimeSpan? ret
         }
     }
 
-    private sealed record ValidJournal(ReleaseVersion NewVersion, IReadOnlyList<string> Paths, SwapState State);
+    private sealed record ValidJournal(ReleaseVersion NewVersion, IReadOnlyList<string> Paths, IReadOnlySet<string> Replaced, SwapState State);
 }

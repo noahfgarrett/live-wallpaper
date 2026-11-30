@@ -19,6 +19,9 @@ public abstract record UpdateProgress
 
     public sealed record Downloading(long Received, long Total) : UpdateProgress;
 
+    /// <summary>Downloaded; the zip is being checked and extracted. Cancel no longer applies.</summary>
+    public sealed record Verifying : UpdateProgress;
+
     /// <summary>The engine is stopping and files are being swapped; this can't be cancelled.</summary>
     public sealed record Installing : UpdateProgress;
 }
@@ -46,6 +49,15 @@ public sealed class UpdateService(EngineConnection engine, string appDirectory) 
 
     public string AppDirectory => appDirectory;
 
+    /// <summary>
+    /// True from stopping the engine until the swap has finished or been undone. Closing the window then would kill the swap
+    /// half-way, so the main window refuses to close; it is still true while the app restarts into the new build.
+    /// </summary>
+    public bool IsInstalling { get; private set; }
+
+    /// <summary>True once the new build has been started and this app is shutting down.</summary>
+    public bool IsRestarting { get; private set; }
+
     private UpdateClient Client => new(_http.Value, UpdateClient.DefaultReleasesUri);
 
     public FileSwap CreateSwap() => new(appDirectory);
@@ -72,13 +84,42 @@ public sealed class UpdateService(EngineConnection engine, string appDirectory) 
         {
             return downloadFailure;
         }
+        progress.Report(new UpdateProgress.Verifying());
         var extracted = await Task.Run(() => UpdatePackage.Extract(zip, swap.NewDirectory, offer.Version), CancellationToken.None).ConfigureAwait(false);
         TryDelete(zip);
         if (extracted is { } extractFailure)
         {
             return extractFailure;
         }
+        if (ct.IsCancellationRequested)
+        {
+            // Cancel pressed while the zip was being extracted: nothing in the app folder has changed yet.
+            swap.Recover(Running);
+            Log.Info("update", "event=install-cancelled stage=extracted");
+            ct.ThrowIfCancellationRequested();
+        }
+        if (!UpdatePackage.HasRequiredFiles(swap.NewDirectory))
+        {
+            // Antivirus can quarantine a freshly extracted, unsigned exe; never install a build with a file missing.
+            swap.Recover(Running);
+            return UpdateFailure.NotABuild;
+        }
 
+        IsInstalling = true;
+        try
+        {
+            return await InstallStagedAsync(swap, offer, progress).ConfigureAwait(false);
+        }
+        finally
+        {
+            // Stays true only while the app shuts down into the new build.
+            IsInstalling = IsRestarting;
+        }
+    }
+
+    /// <summary>Stops the engine and swaps the staged build in; restarts into it, or undoes the swap and restarts the engine.</summary>
+    private async Task<UpdateFailure?> InstallStagedAsync(FileSwap swap, UpdateOffer offer, IProgress<UpdateProgress> progress)
+    {
         progress.Report(new UpdateProgress.Installing());
         await StopEngineAsync().ConfigureAwait(false);
         SwapOutcome outcome;
@@ -159,6 +200,7 @@ public sealed class UpdateService(EngineConnection engine, string appDirectory) 
         start.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
         start.ArgumentList.Add("--page");
         start.ArgumentList.Add("settings");
+        IsRestarting = true;
         try
         {
             using var _ = Process.Start(start);

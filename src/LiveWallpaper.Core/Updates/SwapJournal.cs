@@ -13,9 +13,15 @@ public enum SwapState
 
 /// <summary>
 /// The on-disk record of an in-place update, written before the first file moves. <see cref="Paths"/> are relative,
-/// forward-slash paths of the files the update replaces or adds. Strings are nullable because the file is outside data.
+/// forward-slash paths of the files the update replaces or adds; <see cref="Replaced"/> are the ones that had an original
+/// in the app folder, so a rollback knows which app files it may move out. Strings are nullable because the file is outside data.
 /// </summary>
-public sealed record SwapJournal(string? OldVersion, string? NewVersion, IReadOnlyList<string?>? Paths, SwapState State);
+public sealed record SwapJournal(
+    string? OldVersion,
+    string? NewVersion,
+    IReadOnlyList<string?>? Paths,
+    IReadOnlyList<string?>? Replaced,
+    SwapState State);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true, UseStringEnumConverter = true)]
 [JsonSerializable(typeof(SwapJournal))]

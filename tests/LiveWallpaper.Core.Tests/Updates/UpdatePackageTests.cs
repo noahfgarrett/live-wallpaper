@@ -175,4 +175,22 @@ public sealed class UpdatePackageTests : IDisposable
 
         Assert.Equal(UpdateFailure.FolderNotWritable, UpdatePackage.Extract(Zip(GoodEntries()), Staging, BuiltVersion));
     }
+
+    [Fact]
+    public void Extract_StagingWithTrailingSeparator_Works()
+    {
+        Assert.Null(UpdatePackage.Extract(Zip(GoodEntries()), Staging + Path.DirectorySeparatorChar, BuiltVersion));
+        Assert.True(File.Exists(Path.Combine(Staging, "LiveWallpaper.exe")));
+    }
+
+    [Fact]
+    public void HasRequiredFiles_TrueAfterExtract_FalseWhenOneVanishes()
+    {
+        UpdatePackage.Extract(Zip(GoodEntries()), Staging, BuiltVersion);
+        Assert.True(UpdatePackage.HasRequiredFiles(Staging));
+
+        File.Delete(Path.Combine(Staging, "LiveWallpaper.Engine.exe"));
+
+        Assert.False(UpdatePackage.HasRequiredFiles(Staging));
+    }
 }
