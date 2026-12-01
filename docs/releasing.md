@@ -4,6 +4,7 @@ The app's **Check for updates** reads this repo's GitHub Releases. It offers the
 
 1. **Bump the version.** Set `<Version>` in `Directory.Build.props` to a number higher than every earlier release, for example `0.5.0` → `0.5.1`.
    - Updates compare only the number: a label like `-m6` never makes a build newer.
+   - Update the same number in `BuiltAssemblies_CarryTheProjectVersion` (`tests/LiveWallpaper.Core.Tests/Updates/ReleaseVersionTests.cs`), which checks that the build carries it.
    - Commit and push the bump to the branch being released.
 2. **Wait for green CI** on that commit, then download its build:
 
