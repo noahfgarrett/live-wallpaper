@@ -4,6 +4,7 @@ using System.Windows.Interop;
 using LiveWallpaper.Core.Geometry;
 using LiveWallpaper.Core.Models;
 using LiveWallpaper.Core.Regions;
+using LiveWallpaper.Core.Regions.Wand;
 using LiveWallpaper.Windows;
 
 namespace LiveWallpaper.App.Preview;
@@ -76,6 +77,7 @@ public sealed class PreviewHost : HwndHost
     private SparkleSettings _sparkle = new();
     private readonly Dictionary<EffectKind, RegionSet> _regions = [];
     private (IReadOnlyList<OverlayShape> Shapes, float Scale) _overlay = ([], 1f);
+    private (PixelMask? Grab, bool IsRemove) _wandTint = (null, false);
     private FrameRateMode _frameRate = FrameRateMode.Fps60;
     private PreviewCamera? _camera;
     private Drag _drag = Drag.None;
@@ -177,6 +179,13 @@ public sealed class PreviewHost : HwndHost
         _renderer?.SetOverlay(shapes, scale);
     }
 
+    /// <summary>Tints a magic wand stroke's grabbed pixels; null clears it. The mask must be a snapshot nothing changes afterwards: the render thread reads it.</summary>
+    public void SetWandTint(PixelMask? grab, bool isRemove)
+    {
+        _wandTint = (grab, isRemove);
+        _renderer?.SetWandTint(grab, isRemove);
+    }
+
     public void SetFrameRate(FrameRateMode mode)
     {
         _frameRate = mode;
@@ -211,6 +220,7 @@ public sealed class PreviewHost : HwndHost
             _renderer.SetRegions(kind, regions);
         }
         _renderer.SetOverlay(_overlay.Shapes, _overlay.Scale);
+        _renderer.SetWandTint(_wandTint.Grab, _wandTint.IsRemove);
         _renderer.SetFrameRate(_frameRate);
         if (_camera is not null)
         {

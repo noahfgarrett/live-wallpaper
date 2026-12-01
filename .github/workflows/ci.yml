@@ -26,8 +26,11 @@ jobs:
             - name: Build
               run: dotnet build -c Release --no-restore
 
-            - name: Test
-              run: dotnet test -c Release --no-build
+            - name: Test Core
+              run: dotnet test tests/LiveWallpaper.Core.Tests -c Release --no-build
+
+            - name: Test Windows
+              run: dotnet test tests/LiveWallpaper.Windows.Tests -c Release --no-build
 
             - name: Publish engine and app
               run: |

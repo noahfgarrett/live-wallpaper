@@ -3,6 +3,7 @@ using LiveWallpaper.Core.Diagnostics;
 using LiveWallpaper.Core.Geometry;
 using LiveWallpaper.Core.Models;
 using LiveWallpaper.Core.Regions;
+using LiveWallpaper.Core.Regions.Wand;
 using LiveWallpaper.Media;
 using LiveWallpaper.Rendering;
 using SharpGen.Runtime;
@@ -40,6 +41,7 @@ public sealed class PreviewRenderer : IDisposable
     private RegionSet _lightsRegions = RegionSet.Empty;
     private RegionSet _sparkleRegions = RegionSet.Empty;
     private OverlayFrame _overlay = new([], 1f);
+    private WandTintFrame _wandTint = new(null, false);
     private volatile bool _thirtyFps;
     private PreviewCamera? _camera;
 
@@ -129,6 +131,12 @@ public sealed class PreviewRenderer : IDisposable
     /// <summary>The editor's outlines and handles, in image coordinates; drawn over the scene with the scene's own image rectangle.</summary>
     public void SetOverlay(IReadOnlyList<OverlayShape> shapes, float scale) => Volatile.Write(ref _overlay, new OverlayFrame(shapes, scale));
 
+    /// <summary>
+    /// The pixels a magic wand stroke in progress has grabbed, tinted over the scene; null clears the tint. The render thread
+    /// reads <paramref name="grab"/> from here on, so the caller hands over a snapshot it never changes again.
+    /// </summary>
+    public void SetWandTint(PixelMask? grab, bool isRemove) => Volatile.Write(ref _wandTint, new WandTintFrame(grab, isRemove));
+
     public void SetFrameRate(FrameRateMode mode) => _thirtyFps = mode == FrameRateMode.Fps30;
 
     /// <summary>Which part of the desktop-sized scene the preview shows. Until one for the current image arrives, the preview fits.</summary>
@@ -153,6 +161,7 @@ public sealed class PreviewRenderer : IDisposable
             using var gpu = CreateGpu();
             using var background = new ImageQuadRenderer(gpu);
             using var overlay = new RegionOverlayRenderer(gpu);
+            using var wandTint = new WandTintRenderer(gpu);
             using var presenter = new PreviewPresenter(gpu);
             WallpaperSurface? surface = null;
             WallpaperScene? scene = null;
@@ -237,8 +246,13 @@ public sealed class PreviewRenderer : IDisposable
                         scene.Update(new FrameTime(dt, now), render);
                         scene.Render(presenter.Begin(render), render);
                         presenter.Present(surface.BackBuffer, size, camera);
+                        var imageBounds = camera.MapRect(scene.ImageBounds);
+                        // Each snapshot is a new mask instance, so the version never needs to change for a re-upload.
+                        var tint = Volatile.Read(ref _wandTint);
+                        wandTint.Update(tint.Grab, tint.IsRemove, version: 0);
+                        wandTint.Draw(surface.BackBuffer, size, imageBounds);
                         var frame = Volatile.Read(ref _overlay);
-                        overlay.Draw(surface.BackBuffer, size, camera.MapRect(scene.ImageBounds), frame.Shapes, frame.Scale);
+                        overlay.Draw(surface.BackBuffer, size, imageBounds, frame.Shapes, frame.Scale);
                     }
                     else
                     {
@@ -317,6 +331,8 @@ public sealed class PreviewRenderer : IDisposable
     }
 
     private sealed record OverlayFrame(IReadOnlyList<OverlayShape> Shapes, float Scale);
+
+    private sealed record WandTintFrame(PixelMask? Grab, bool IsRemove);
 
     private sealed record SceneEffects(SnowEffect Snow, RainEffect Rain, GlassEffect Glass, WaterEffect Water, WindEffect Wind, LightsEffect Lights, SparkleEffect Sparkle);
 
