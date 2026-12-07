@@ -10,6 +10,7 @@ public enum MessageWindowEvent
     DisplayChanged,
     CloseRequested,
     AttachmentCheckDue,
+    CoverageCheckDue,
 }
 
 public sealed unsafe class MessageWindow : IDisposable
@@ -18,7 +19,11 @@ public sealed unsafe class MessageWindow : IDisposable
 
     private const nuint DebounceTimerId = 1;
     private const nuint AttachmentTimerId = 2;
+    private const nuint CoverageTimerId = 3;
+    private const nuint CoveragePollTimerId = 4;
     private const uint DebounceMs = 500;
+    // Window drags send a stream of move events; checking coverage at most this often keeps the cost negligible.
+    private const uint CoverageDebounceMs = 100;
 
     private static readonly uint s_taskbarCreated = User32.RegisterWindowMessage("TaskbarCreated");
     private static readonly Lock s_registerGate = new();
@@ -27,6 +32,7 @@ public sealed unsafe class MessageWindow : IDisposable
 
     private readonly Action<MessageWindowEvent> _onEvent;
     private MessageWindowEvent? _pending;
+    private bool _coverageCheckPending;
 
     public MessageWindow(Action<MessageWindowEvent> onEvent)
     {
@@ -59,6 +65,23 @@ public sealed unsafe class MessageWindow : IDisposable
 
     public void StartAttachmentChecks(uint intervalMs) => User32.SetTimer(Handle, AttachmentTimerId, intervalMs, 0);
 
+    /// <summary>Raises <see cref="MessageWindowEvent.CoverageCheckDue"/> every <paramref name="intervalMs"/>, for changes no window event reports.</summary>
+    public void StartCoverageChecks(uint intervalMs) => User32.SetTimer(Handle, CoveragePollTimerId, intervalMs, 0);
+
+    /// <summary>
+    /// Raises <see cref="MessageWindowEvent.CoverageCheckDue"/> shortly, once however many times this is called in the
+    /// meantime. Call on the window's thread.
+    /// </summary>
+    public void RequestCoverageCheck()
+    {
+        if (_coverageCheckPending)
+        {
+            return;
+        }
+        _coverageCheckPending = true;
+        User32.SetTimer(Handle, CoverageTimerId, CoverageDebounceMs, 0);
+    }
+
     public void RunMessageLoop()
     {
         while (User32.GetMessage(out var msg, 0, 0, 0) > 0)
@@ -74,6 +97,8 @@ public sealed unsafe class MessageWindow : IDisposable
         {
             User32.KillTimer(Handle, DebounceTimerId);
             User32.KillTimer(Handle, AttachmentTimerId);
+            User32.KillTimer(Handle, CoverageTimerId);
+            User32.KillTimer(Handle, CoveragePollTimerId);
             User32.DestroyWindow(Handle);
         }
         if (ReferenceEquals(s_current, this))
@@ -131,6 +156,14 @@ public sealed unsafe class MessageWindow : IDisposable
                 {
                     Raise(e);
                 }
+                return 0;
+            case User32.WM_TIMER when wParam == CoverageTimerId:
+                User32.KillTimer(hwnd, CoverageTimerId);
+                _coverageCheckPending = false;
+                Raise(MessageWindowEvent.CoverageCheckDue);
+                return 0;
+            case User32.WM_TIMER when wParam == CoveragePollTimerId:
+                Raise(MessageWindowEvent.CoverageCheckDue);
                 return 0;
             case User32.WM_TIMER when wParam == AttachmentTimerId:
                 Raise(MessageWindowEvent.AttachmentCheckDue);
