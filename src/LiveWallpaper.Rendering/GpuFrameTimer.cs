@@ -20,13 +20,27 @@ public sealed class GpuFrameTimer : IDisposable
     {
         ArgumentNullException.ThrowIfNull(gpu);
         _context = gpu.Context;
+        var queries = new List<ID3D11Query>(SlotCount * 3);
+        try
+        {
+            for (var i = 0; i < SlotCount * 3; i++)
+            {
+                var type = i % 3 == 0 ? QueryType.TimestampDisjoint : QueryType.Timestamp;
+                queries.Add(gpu.Device.CreateQuery(new QueryDescription(type, QueryFlags.None)));
+            }
+        }
+        catch
+        {
+            foreach (var query in queries)
+            {
+                query.Dispose();
+            }
+            throw;
+        }
         _slots = new Slot[SlotCount];
         for (var i = 0; i < SlotCount; i++)
         {
-            _slots[i] = new Slot(
-                gpu.Device.CreateQuery(new QueryDescription(QueryType.TimestampDisjoint, QueryFlags.None)),
-                gpu.Device.CreateQuery(new QueryDescription(QueryType.Timestamp, QueryFlags.None)),
-                gpu.Device.CreateQuery(new QueryDescription(QueryType.Timestamp, QueryFlags.None)));
+            _slots[i] = new Slot(queries[i * 3], queries[i * 3 + 1], queries[i * 3 + 2]);
         }
     }
 

@@ -1,6 +1,8 @@
+using LiveWallpaper.Core.Diagnostics;
 using LiveWallpaper.Core.Ipc;
 using LiveWallpaper.Core.Rendering;
 using LiveWallpaper.Rendering;
+using SharpGen.Runtime;
 
 namespace LiveWallpaper.Engine;
 
@@ -13,16 +15,25 @@ internal sealed class ScreenMeter : IDisposable
 
     public ScreenMeter(GpuDevice gpu)
     {
-        Gpu = new GpuFrameTimer(gpu);
+        try
+        {
+            Gpu = new GpuFrameTimer(gpu);
+        }
+        catch (SharpGenException ex)
+        {
+            // Only a measurement: the wallpaper draws without it, and the Performance page leaves out the card's time.
+            Log.Error("engine", "event=gpu-timer-unavailable", ex);
+        }
     }
 
-    public GpuFrameTimer Gpu { get; }
+    /// <summary>Times the screen's drawing on the graphics card; null when the card can't create timestamp queries.</summary>
+    public GpuFrameTimer? Gpu { get; }
 
     public void Record(double drawMs, double presentMs, double nowSeconds)
     {
         _draw.Add(drawMs, nowSeconds);
         _present.Add(presentMs, nowSeconds);
-        if (Gpu.Collect() is { } gpuMs)
+        if (Gpu?.Collect() is { } gpuMs)
         {
             _gpu.Add(gpuMs, nowSeconds);
         }
@@ -34,5 +45,5 @@ internal sealed class ScreenMeter : IDisposable
             ? new MonitorTimings(Math.Round(draw, 2), Math.Round(present, 2), _gpu.Average(nowSeconds) is { } gpu ? Math.Round(gpu, 2) : null)
             : null;
 
-    public void Dispose() => Gpu.Dispose();
+    public void Dispose() => Gpu?.Dispose();
 }

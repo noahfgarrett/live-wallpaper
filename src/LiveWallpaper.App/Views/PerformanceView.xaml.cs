@@ -33,7 +33,7 @@ public partial class PerformanceView : UserControl
     }
 
     private static string FrameTimingText(FrameTimings timings) => string.Format(CultureInfo.CurrentCulture,
-        "Each frame takes {0:0.0} ms for all screens. Frames start {1:0.0} ms late on average, {2:0.0} ms at worst.",
+        "Drawing all screens takes {0:0.0} ms per frame. Frames start {1:0.0} ms late on average, {2:0.0} ms at worst.",
         timings.FrameMs, timings.TimerLateMs, timings.TimerLatePeakMs);
 
     private static string ScreenTimingText(MonitorTimings timings) => timings.GpuMs is { } gpu
