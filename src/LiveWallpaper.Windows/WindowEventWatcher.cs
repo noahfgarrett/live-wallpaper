@@ -5,14 +5,14 @@ using LiveWallpaper.Windows.Interop;
 namespace LiveWallpaper.Windows;
 
 /// <summary>
-/// Calls back when any top-level window is shown, hidden, minimized, restored, cloaked, uncloaked, brought to the front,
-/// or finishes a drag or resize. The callback runs on the thread that created the watcher, from its message loop, so that
+/// Calls back when any top-level window is minimized, restored, cloaked, uncloaked, brought to the front, or finishes a
+/// drag or resize: the cheap, infrequent events that usually go with a screen being covered or revealed. The callback runs on the thread that created the watcher, from its message loop, so that
 /// thread must pump messages; debounce it there. One watcher per process.
 /// </summary>
 /// <remarks>
-/// Maximizing doesn't raise any of these events. The only one it raises, EVENT_OBJECT_LOCATIONCHANGE, also fires for
-/// every mouse move, which would wake the engine hundreds of times a second, so it isn't watched; a periodic check
-/// catches maximizing instead.
+/// Some events are left out on purpose because they fire for far more than top-level windows, and each delivery wakes the
+/// engine: EVENT_OBJECT_LOCATIONCHANGE fires on every mouse move, and EVENT_OBJECT_SHOW/HIDE for every menu, tooltip and
+/// list item. Maximizing, restoring and showing a window without focusing it are caught by a periodic check instead.
 /// </remarks>
 public sealed unsafe class WindowEventWatcher : IDisposable
 {
@@ -21,7 +21,6 @@ public sealed unsafe class WindowEventWatcher : IDisposable
         (User32.EVENT_SYSTEM_FOREGROUND, User32.EVENT_SYSTEM_FOREGROUND),
         (User32.EVENT_SYSTEM_MOVESIZEEND, User32.EVENT_SYSTEM_MOVESIZEEND),
         (User32.EVENT_SYSTEM_MINIMIZESTART, User32.EVENT_SYSTEM_MINIMIZEEND),
-        (User32.EVENT_OBJECT_SHOW, User32.EVENT_OBJECT_HIDE),
         (User32.EVENT_OBJECT_CLOAKED, User32.EVENT_OBJECT_UNCLOAKED),
     ];
 
