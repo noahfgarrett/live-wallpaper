@@ -35,6 +35,34 @@ public sealed class FrameScheduleTests
     }
 
     [Fact]
+    public void AnExtraFrameBeforeTheDueTime_KeepsTheGrid()
+    {
+        var schedule = new FrameSchedule();
+        schedule.Next(0, Interval);
+
+        // A frame drawn at 3 ms for a settings change finishes at 4 ms; the frame due at 10 ms still comes at 10 ms.
+        Assert.Equal(6, schedule.Next(0.004, Interval).TotalMilliseconds, 3);
+        Assert.Equal(8, schedule.Next(0.012, Interval).TotalMilliseconds, 3);
+    }
+
+    [Fact]
+    public void ManyExtraFrames_NeverPushTheGridAheadOfTheClock()
+    {
+        var schedule = new FrameSchedule();
+        var now = 0.0;
+        var delay = schedule.Next(now, Interval);
+        for (var i = 0; i < 300; i++)
+        {
+            // An extra frame between every scheduled one, as while a slider is dragged.
+            schedule.Next(now + delay.TotalSeconds / 2, Interval);
+            now += delay.TotalSeconds;
+            delay = schedule.Next(now, Interval);
+        }
+
+        Assert.InRange(schedule.Due!.Value - now, 0, Interval.TotalSeconds + 1e-6);
+    }
+
+    [Fact]
     public void Reset_StartsAFreshGrid()
     {
         var schedule = new FrameSchedule();

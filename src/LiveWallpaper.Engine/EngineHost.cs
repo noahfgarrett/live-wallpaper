@@ -181,6 +181,8 @@ public sealed class EngineHost
             // Woken early to answer a request: keep the frame grid rather than drawing an extra frame.
             return TimeSpan.FromSeconds(due - now);
         }
+        // A frame drawn early for a settings change isn't late, and doesn't count towards the timer's lateness.
+        var isScheduledFrame = !_schedule.IsEarly(now);
         var lateMs = _schedule.LatenessMs(now);
         var dt = Math.Clamp(now - _lastFrameSeconds, 0, MaxFrameDeltaSeconds);
         _lastFrameSeconds = now;
@@ -211,9 +213,9 @@ public sealed class EngineHost
                 {
                     wallpaper.Scene.Update(new FrameTime(0, now), size);
                 }
-                wallpaper.Meter.Gpu.Begin();
+                wallpaper.Meter.Gpu?.Begin();
                 wallpaper.Scene.Render(wallpaper.Surface.BackBuffer, size);
-                wallpaper.Meter.Gpu.End();
+                wallpaper.Meter.Gpu?.End();
                 var presentStart = Stopwatch.GetTimestamp();
                 wallpaper.Surface.Present(0);
                 wallpaper.Meter.Record(
@@ -236,7 +238,10 @@ public sealed class EngineHost
             _schedule.Reset();
             return null;
         }
-        _timerLate.Add(lateMs, now);
+        if (isScheduledFrame)
+        {
+            _timerLate.Add(lateMs, now);
+        }
         _frameTime.Add(Stopwatch.GetElapsedTime(frameStart).TotalMilliseconds, now);
         if (now - _lastPowerCheckSeconds >= PowerCheckIntervalSeconds)
         {
