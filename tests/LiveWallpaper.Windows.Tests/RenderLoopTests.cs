@@ -2,6 +2,17 @@ using System.Diagnostics;
 
 namespace LiveWallpaper.Windows.Tests;
 
+/// <summary>
+/// Render-loop timing tests run with no other test in parallel: the WARP rendering tests keep every core busy, which
+/// delays the loop's timer and measures the machine's load instead of the loop.
+/// </summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class RenderLoopTimingCollection
+{
+    public const string Name = "Render loop timing";
+}
+
+[Collection(RenderLoopTimingCollection.Name)]
 public sealed class RenderLoopTests
 {
     [Fact]
