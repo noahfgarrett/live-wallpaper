@@ -107,8 +107,48 @@ public sealed class IpcTests
     {
         var protocol2 = new EngineStatus(false, 0, 0, 0, 0, [], new AppSettings(), null, ProtocolVersion: 2);
 
-        Assert.Equal(3, EngineProtocol.Current);
         Assert.True(EngineProtocol.NeedsReplacement(protocol2));
+    }
+
+    [Fact]
+    public void NeedsReplacement_TrueForProtocol3_WhichLacksFrameTimingsAndCoveredScreens()
+    {
+        var protocol3 = new EngineStatus(false, 0, 0, 0, 0, [], new AppSettings(), null, ProtocolVersion: 3);
+
+        Assert.Equal(4, EngineProtocol.Current);
+        Assert.True(EngineProtocol.NeedsReplacement(protocol3));
+    }
+
+    [Fact]
+    public async Task Status_RoundTripCarriesTimingsAndCoveredScreens()
+    {
+        var monitor = new MonitorStatus("m1", @"\\.\DISPLAY2", 2560, 1440, false, Guid.NewGuid(), WallpaperScaling.Fill, IsShown: true,
+            IsCovered: true, Timings: new MonitorTimings(DrawMs: 0.4, PresentMs: 11.2, GpuMs: 6.5));
+        var status = new EngineStatus(false, 34.8, 1000, 7.5, 0, [monitor], new AppSettings(), null, EngineProtocol.Current,
+            new FrameTimings(TimerLateMs: 1.2, TimerLatePeakMs: 9.8, FrameMs: 24.1));
+        using var stream = new MemoryStream();
+        await PipeFraming.WriteAsync<EngineResponse>(stream, new StatusReport(status), IpcJsonContext.Default.EngineResponse, TestContext.Current.CancellationToken);
+        stream.Position = 0;
+
+        var report = Assert.IsType<StatusReport>(await PipeFraming.ReadAsync(stream, IpcJsonContext.Default.EngineResponse, TestContext.Current.CancellationToken));
+
+        Assert.Equal(status.Timings, report.Status.Timings);
+        Assert.Equal(monitor.Timings, report.Status.Monitors[0].Timings);
+        Assert.True(report.Status.Monitors[0].IsCovered);
+    }
+
+    [Fact]
+    public void Status_WithoutTimings_ReadsAsNoneAndUncovered()
+    {
+        const string json = """
+            {"type":"status","status":{"isPaused":false,"fps":30,"privateBytes":1000,"cpuPercent":1.5,"activeParticles":0,"monitors":[{"monitorId":"m1","deviceName":"d","width":1,"height":1,"isPrimary":true,"libraryItemId":null,"scaling":null,"isShown":true}],"settings":{},"problem":null,"protocolVersion":3}}
+            """;
+
+        var report = Assert.IsType<StatusReport>(JsonSerializer.Deserialize(json, IpcJsonContext.Default.EngineResponse));
+
+        Assert.Null(report.Status.Timings);
+        Assert.False(report.Status.Monitors[0].IsCovered);
+        Assert.Null(report.Status.Monitors[0].Timings);
     }
 
     [Fact]

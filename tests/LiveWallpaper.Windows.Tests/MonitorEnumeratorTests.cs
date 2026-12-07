@@ -15,6 +15,18 @@ public sealed class MonitorEnumeratorTests
     }
 
     [Fact]
+    public void Enumerate_ReportsAWorkAreaInsideEachScreen()
+    {
+        WindowsOnly.Require();
+
+        Assert.All(MonitorEnumerator.Enumerate(), m =>
+        {
+            Assert.False(m.WorkArea.IsEmpty);
+            Assert.True(m.Bounds.Contains(m.WorkArea));
+        });
+    }
+
+    [Fact]
     public void Enumerate_ReportsExactlyOnePrimaryMonitor()
     {
         WindowsOnly.Require();

@@ -23,16 +23,20 @@
                     <StackPanel><TextBlock Style="{StaticResource HelpText}" Text="Particles" /><ui:TextBlock x:Name="Particles" FontTypography="Subtitle" Text="–" /></StackPanel>
                 </ui:Card>
             </UniformGrid>
+            <TextBlock x:Name="FrameTiming" Margin="0,8,0,0" Style="{StaticResource HelpText}" TextWrapping="Wrap" Visibility="Collapsed" />
 
             <TextBlock Style="{StaticResource SectionLabel}" Text="Displays" />
             <ItemsControl x:Name="Displays">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <ui:Card Margin="0,0,0,8">
-                            <DockPanel>
-                                <TextBlock DockPanel.Dock="Right" Style="{StaticResource HelpText}" Text="{Binding State}" />
-                                <TextBlock Text="{Binding Label}" />
-                            </DockPanel>
+                            <StackPanel>
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Right" Style="{StaticResource HelpText}" Text="{Binding State}" />
+                                    <TextBlock Text="{Binding Label}" />
+                                </DockPanel>
+                                <TextBlock Margin="0,4,0,0" Style="{StaticResource HelpText}" Text="{Binding Detail}" Visibility="{Binding DetailVisibility}" />
+                            </StackPanel>
                         </ui:Card>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>

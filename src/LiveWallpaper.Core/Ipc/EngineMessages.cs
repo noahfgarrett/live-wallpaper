@@ -66,7 +66,24 @@ public sealed record Failed(string Message) : EngineResponse;
 
 public sealed record StatusReport(EngineStatus Status) : EngineResponse;
 
-public sealed record MonitorStatus(string MonitorId, string DeviceName, int Width, int Height, bool IsPrimary, Guid? LibraryItemId, WallpaperScaling? Scaling, bool IsShown);
+/// <summary>
+/// One screen. <c>IsCovered</c>: a maximized or full-screen window hides its wallpaper, so the engine has stopped drawing it.
+/// <c>Timings</c>: how its frames went over the last second; null while it isn't drawing.
+/// </summary>
+public sealed record MonitorStatus(string MonitorId, string DeviceName, int Width, int Height, bool IsPrimary, Guid? LibraryItemId, WallpaperScaling? Scaling, bool IsShown,
+    bool IsCovered = false, MonitorTimings? Timings = null);
+
+/// <summary>Average milliseconds per frame for one screen over the last second.</summary>
+/// <param name="DrawMs">Processor time to prepare and submit the frame's drawing.</param>
+/// <param name="PresentMs">Time spent in Present, handing the frame to Windows; long when the graphics card or Windows holds it back.</param>
+/// <param name="GpuMs">Graphics-card time to draw the frame; null when the card can't time it.</param>
+public sealed record MonitorTimings(double DrawMs, double PresentMs, double? GpuMs);
+
+/// <summary>Engine-wide frame timings over the last second, in milliseconds.</summary>
+/// <param name="TimerLateMs">Average delay between a frame's due time and the moment it started.</param>
+/// <param name="TimerLatePeakMs">The longest such delay.</param>
+/// <param name="FrameMs">Average time for a whole frame, all screens together.</param>
+public sealed record FrameTimings(double TimerLateMs, double TimerLatePeakMs, double FrameMs);
 
 public sealed record EngineStatus(
     bool IsPaused,
@@ -77,7 +94,8 @@ public sealed record EngineStatus(
     IReadOnlyList<MonitorStatus> Monitors,
     AppSettings Settings,
     string? Problem,
-    int ProtocolVersion = 0);
+    int ProtocolVersion = 0,
+    FrameTimings? Timings = null);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(EngineRequest))]

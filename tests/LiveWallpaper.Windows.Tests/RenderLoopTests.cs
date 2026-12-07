@@ -2,6 +2,17 @@ using System.Diagnostics;
 
 namespace LiveWallpaper.Windows.Tests;
 
+/// <summary>
+/// Render-loop timing tests run with no other test in parallel: the WARP rendering tests keep every core busy, which
+/// delays the loop's timer and measures the machine's load instead of the loop.
+/// </summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class RenderLoopTimingCollection
+{
+    public const string Name = "Render loop timing";
+}
+
+[Collection(RenderLoopTimingCollection.Name)]
 public sealed class RenderLoopTests
 {
     [Fact]
@@ -23,6 +34,32 @@ public sealed class RenderLoopTests
         });
 
         Assert.InRange(frames, 21, 39);
+    }
+
+    [Fact]
+    public void RenderLoop_WithAFrameSchedule_HoldsSixtyFramesASecond()
+    {
+        WindowsOnly.Require();
+        using var loop = new RenderLoop();
+        var schedule = new LiveWallpaper.Core.Rendering.FrameSchedule();
+        var interval = TimeSpan.FromSeconds(1.0 / 60);
+        var frames = 0;
+        var watch = Stopwatch.StartNew();
+
+        loop.Run(() =>
+        {
+            frames++;
+            if (watch.Elapsed >= TimeSpan.FromSeconds(1))
+            {
+                loop.Stop();
+            }
+            // A few milliseconds of drawing must not lower the rate.
+            Thread.SpinWait(20_000);
+            return schedule.Next(watch.Elapsed.TotalSeconds, interval);
+        });
+
+        // A timer that only ticks every 15.6 ms would manage about 32.
+        Assert.InRange(frames, 50, 63);
     }
 
     [Fact]

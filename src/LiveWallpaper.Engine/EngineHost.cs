@@ -25,6 +25,8 @@ public sealed class EngineHost
     public const string IconFileName = "LiveWallpaper.ico";
 
     private const uint AttachmentCheckIntervalMs = 5000;
+    // Catches maximizing and full-screen toggles, which raise no cheap window event. One pass over the visible windows.
+    private const uint CoverageCheckIntervalMs = 1000;
     private const double MaxFrameDeltaSeconds = 0.1;
     private const double PowerCheckIntervalSeconds = 2;
     private const int RecentItemCount = 8;
@@ -45,6 +47,11 @@ public sealed class EngineHost
     private readonly Dictionary<LightsKey, LightList> _lightsFound = [];
     private readonly ConcurrentQueue<PendingRequest> _requests = new();
     private readonly EngineDiagnostics _diagnostics = new();
+    private readonly FrameSchedule _schedule = new();
+    private readonly WindowedAverage _timerLate = new();
+    private readonly WindowedAverage _frameTime = new();
+    // Monitor ids whose wallpaper a maximized or full-screen window hides; the engine doesn't draw them. Engine UI thread only.
+    private readonly HashSet<string> _covered = new(StringComparer.OrdinalIgnoreCase);
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly int _uiThreadId = Environment.CurrentManagedThreadId;
     private readonly RenderLoop _loop;
@@ -95,6 +102,7 @@ public sealed class EngineHost
         using var tray = new TrayIcon(messages.Handle, Path.Combine(AppContext.BaseDirectory, IconFileName), "Live Wallpaper");
         host._tray = tray;
         messages.RawMessageHandler = host.OnRawMessage;
+        using var windowEvents = new WindowEventWatcher(messages.RequestCoverageCheck);
         tray.Show();
 
         var server = new EnginePipeServer(EnginePipe.Name, PipeSecurityFactory.CurrentUserOnly(EnginePipe.Name), host.EnqueueRequest);
@@ -105,6 +113,7 @@ public sealed class EngineHost
         {
             host.Build();
             messages.StartAttachmentChecks(AttachmentCheckIntervalMs);
+            messages.StartCoverageChecks(CoverageCheckIntervalMs);
             loop.Run(host.OnFrame);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -166,21 +175,36 @@ public sealed class EngineHost
         }
 
         var now = _clock.Elapsed.TotalSeconds;
+        var animated = !_paused && AnyAnimated();
+        if (animated && !_needsPresent && _schedule.IsEarly(now) && _schedule.Due is { } due)
+        {
+            // Woken early to answer a request: keep the frame grid rather than drawing an extra frame.
+            return TimeSpan.FromSeconds(due - now);
+        }
+        // A frame drawn early for a settings change isn't late, and doesn't count towards the timer's lateness.
+        var isScheduledFrame = !_schedule.IsEarly(now);
+        var lateMs = _schedule.LatenessMs(now);
         var dt = Math.Clamp(now - _lastFrameSeconds, 0, MaxFrameDeltaSeconds);
         _lastFrameSeconds = now;
 
-        var animated = !_paused && AnyAnimated();
         if (!animated && !_needsPresent)
         {
+            _schedule.Reset();
             return null;
         }
 
+        var frameStart = Stopwatch.GetTimestamp();
         try
         {
             var time = new FrameTime(dt, now);
             foreach (var wallpaper in _wallpapers)
             {
+                if (_covered.Contains(wallpaper.Monitor.Id))
+                {
+                    continue;
+                }
                 var size = wallpaper.Monitor.Bounds.Size;
+                var drawStart = Stopwatch.GetTimestamp();
                 if (animated)
                 {
                     wallpaper.Scene.Update(time, size);
@@ -189,8 +213,15 @@ public sealed class EngineHost
                 {
                     wallpaper.Scene.Update(new FrameTime(0, now), size);
                 }
+                wallpaper.Meter.Gpu?.Begin();
                 wallpaper.Scene.Render(wallpaper.Surface.BackBuffer, size);
+                wallpaper.Meter.Gpu?.End();
+                var presentStart = Stopwatch.GetTimestamp();
                 wallpaper.Surface.Present(0);
+                wallpaper.Meter.Record(
+                    Stopwatch.GetElapsedTime(drawStart, presentStart).TotalMilliseconds,
+                    Stopwatch.GetElapsedTime(presentStart).TotalMilliseconds,
+                    now);
             }
         }
         catch (SharpGenException ex)
@@ -204,21 +235,28 @@ public sealed class EngineHost
         _diagnostics.RecordFrame(now);
         if (!animated)
         {
+            _schedule.Reset();
             return null;
         }
+        if (isScheduledFrame)
+        {
+            _timerLate.Add(lateMs, now);
+        }
+        _frameTime.Add(Stopwatch.GetElapsedTime(frameStart).TotalMilliseconds, now);
         if (now - _lastPowerCheckSeconds >= PowerCheckIntervalSeconds)
         {
             _onBattery = PowerStatus.IsOnBattery();
             _lastPowerCheckSeconds = now;
         }
-        return FramePacer.IntervalFor(_settings.FrameRate, _refreshHz, _onBattery);
+        return _schedule.Next(_clock.Elapsed.TotalSeconds, FramePacer.IntervalFor(_settings.FrameRate, _refreshHz, _onBattery));
     }
 
+    /// <summary>True when a screen the engine is drawing (not covered by a window) has something moving.</summary>
     private bool AnyAnimated()
     {
         foreach (var wallpaper in _wallpapers)
         {
-            if (wallpaper.Scene.IsAnimated)
+            if (!_covered.Contains(wallpaper.Monitor.Id) && wallpaper.Scene.IsAnimated)
             {
                 return true;
             }
@@ -404,17 +442,24 @@ public sealed class EngineHost
     private EngineStatus BuildStatus()
     {
         var (privateBytes, cpu) = _diagnostics.SampleProcess();
+        var now = _clock.Elapsed.TotalSeconds;
         var monitors = MonitorEnumerator.Enumerate()
             .Select(m =>
             {
                 var assignment = _settings.Monitors.FirstOrDefault(a => string.Equals(a.MonitorId, m.Id, StringComparison.OrdinalIgnoreCase));
+                var shown = _wallpapers.FirstOrDefault(w => w.Monitor.Id == m.Id);
+                var isCovered = shown is not null && _covered.Contains(m.Id);
                 return new MonitorStatus(m.Id, m.DeviceName, m.Bounds.Width, m.Bounds.Height, m.IsPrimary,
-                    assignment?.LibraryItemId, assignment?.Scaling, _wallpapers.Any(w => w.Monitor.Id == m.Id));
+                    assignment?.LibraryItemId, assignment?.Scaling, shown is not null,
+                    isCovered, isCovered ? null : shown?.Meter.Timings(now));
             })
             .ToList();
         var particles = _wallpapers.Sum(w => w.Scene.ActiveParticles);
-        return new EngineStatus(_paused, _diagnostics.Fps(_clock.Elapsed.TotalSeconds), privateBytes, cpu, particles, monitors, _settings, _problem,
-            ProtocolVersion: EngineProtocol.Current);
+        var timings = _timerLate.Average(now) is { } late && _timerLate.Peak(now) is { } latePeak && _frameTime.Average(now) is { } frame
+            ? new FrameTimings(Math.Round(late, 2), Math.Round(latePeak, 2), Math.Round(frame, 2))
+            : null;
+        return new EngineStatus(_paused, _diagnostics.Fps(now), privateBytes, cpu, particles, monitors, _settings, _problem,
+            EngineProtocol.Current, timings);
     }
 
     private bool OnRawMessage(uint msg, nuint wParam, nint lParam)
@@ -510,10 +555,50 @@ public sealed class EngineHost
                     Rebuild();
                 }
                 break;
+            case MessageWindowEvent.CoverageCheckDue:
+                CheckCoverage();
+                break;
             case MessageWindowEvent.CloseRequested:
                 Log.Info("engine", "event=close-requested");
                 _loop.Stop();
                 break;
+        }
+    }
+
+    /// <summary>
+    /// Stops drawing each screen whose wallpaper a maximized or full-screen window hides, and resumes the moment it shows
+    /// again. Cheap: one pass over the visible top-level windows.
+    /// </summary>
+    private void CheckCoverage()
+    {
+        if (_wallpapers.Count == 0)
+        {
+            _covered.Clear();
+            return;
+        }
+        var windows = TopLevelWindows.EnumerateVisible();
+        var revealed = false;
+        foreach (var wallpaper in _wallpapers)
+        {
+            var id = wallpaper.Monitor.Id;
+            if (ScreenCoverage.IsCovered(wallpaper.Monitor.WorkArea, windows))
+            {
+                if (_covered.Add(id))
+                {
+                    Log.Info("engine", $"event=screen-covered monitor=\"{wallpaper.Monitor.DeviceName}\"");
+                }
+            }
+            else if (_covered.Remove(id))
+            {
+                Log.Info("engine", $"event=screen-revealed monitor=\"{wallpaper.Monitor.DeviceName}\"");
+                revealed = true;
+            }
+        }
+        if (revealed)
+        {
+            // Redraw at once, even when nothing animates, so the screen never shows a stale frame.
+            _needsPresent = true;
+            _loop.RequestFrame();
         }
     }
 
@@ -576,6 +661,7 @@ public sealed class EngineHost
             AttachAndShow(image);
         }
         StartLightsDetection(library);
+        CheckCoverage();
         _needsPresent = true;
         _retry.RecordBuild(_wallpapers.Count > 0 ? BuildOutcome.Shown : BuildOutcome.AttachFailed);
         Log.Info("engine", $"event=built wallpapers={_wallpapers.Count} prepared={prepared.Count}");
@@ -664,7 +750,7 @@ public sealed class EngineHost
             scene.Update(new FrameTime(0, _clock.Elapsed.TotalSeconds), target);
             scene.Render(surface.BackBuffer, target);
             surface.Present(0);
-            _wallpapers.Add(new ActiveWallpaper(image.Monitor, image.Item.Id, window, surface, scene, snow, rain, glass, water, wind, lights, sparkle));
+            _wallpapers.Add(new ActiveWallpaper(image.Monitor, image.Item.Id, window, surface, scene, new ScreenMeter(_gpu), snow, rain, glass, water, wind, lights, sparkle));
             Log.Info("engine", $"event=shown monitor=\"{image.Monitor.DeviceName}\" size={target.Width}x{target.Height} flip={surface.UsesFlipModel}");
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -732,11 +818,13 @@ public sealed class EngineHost
         _lightsDetectors.Clear();
         foreach (var wallpaper in _wallpapers)
         {
+            wallpaper.Meter.Dispose();
             wallpaper.Surface.Dispose();
             wallpaper.Scene.Dispose();
             wallpaper.Window.Dispose();
         }
         _wallpapers.Clear();
+        _covered.Clear();
         _gpu.Context.ClearState();
         _gpu.Context.Flush();
     }
@@ -763,6 +851,6 @@ public sealed class EngineHost
 
     private sealed record PreparedImage(MonitorInfo Monitor, LibraryItem Item, ID3D11ShaderResourceView Texture, RectangleF Destination, RectangleF ImageBounds);
 
-    private sealed record ActiveWallpaper(MonitorInfo Monitor, Guid ItemId, WallpaperWindow Window, WallpaperSurface Surface, WallpaperScene Scene,
+    private sealed record ActiveWallpaper(MonitorInfo Monitor, Guid ItemId, WallpaperWindow Window, WallpaperSurface Surface, WallpaperScene Scene, ScreenMeter Meter,
         SnowEffect Snow, RainEffect Rain, GlassEffect Glass, WaterEffect Water, WindEffect Wind, LightsEffect Lights, SparkleEffect Sparkle);
 }

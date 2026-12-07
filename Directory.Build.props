@@ -1,7 +1,7 @@
 <Project>
     <PropertyGroup>
         <!-- The release tag is v$(Version), optionally with a -label. Every release bumps this number (docs/releasing.md). -->
-        <Version>0.7.0</Version>
+        <Version>0.7.1</Version>
         <LangVersion>latest</LangVersion>
         <Nullable>enable</Nullable>
         <ImplicitUsings>enable</ImplicitUsings>

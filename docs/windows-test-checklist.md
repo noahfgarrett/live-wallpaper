@@ -470,3 +470,32 @@ This needs two releases built by CI: the first updater build (for example `v0.5.
     - Result:
 
 **If an updated build ever fails to start:** close any Live Wallpaper windows. In the app folder, copy everything from `.update\backup` back into the app folder, replacing files, then delete the `.update` folder and run **LiveWallpaper.exe**.
+
+## Frame rate and covered screens
+
+Use all three screens, each with an animated wallpaper (snow plus wind or water). Keep the app's **Performance** page open on one screen, restored (not maximized), unless a step says otherwise.
+
+1. **Frame rate.** Set **Frame rate** to 60 in Settings and leave the desktop visible on every screen for 10 seconds.
+   - Expected: the Performance page shows close to 60 fps. Under the cards, a line reads "Drawing all screens takes … ms per frame. Frames start … ms late on average, … ms at worst." Each display shows "Per frame: drawing … ms · Present … ms · graphics card … ms".
+   - Result (copy all the numbers, they show where frame time goes if it's still below 60):
+2. **One screen covered.** Maximize any window (a browser, say) on one of the other screens.
+   - Expected: within about a second, that display says "Paused: covered by a window" with no timings, and the other two keep animating. The log has `event=screen-covered`.
+   - Result:
+3. **Revealed.** Minimize that window, then maximize it again and restore it with the restore button.
+   - Expected: after minimizing, the wallpaper animates again at once. After restoring, it animates again within about a second.
+   - Result:
+4. **Full screen.** Play a video full screen (F11 or the player's full-screen button) on one screen.
+   - Expected: that screen pauses. When you leave full screen it resumes within about a second.
+   - Result:
+5. **Every screen covered.** Maximize a window on each of the three screens and wait 5 seconds.
+   - Expected: every display says "Paused: covered by a window", and **Engine CPU** drops to about 0 %.
+   - Result:
+6. **Show desktop.** With the windows from step 5 still maximized, press Win+D.
+   - Expected: every wallpaper animates again. Press Win+D again: they pause again within about a second.
+   - Result:
+7. **Not paused by mistake.** Snap two windows side by side so they fill one screen together, and keep an overlay running if you use one (a game or GPU overlay, for example).
+   - Expected: that screen keeps animating: only one window that covers the whole screen pauses it.
+   - Result:
+8. **Dragging a slider.** Open the editor on a photo and drag the **Sway** slider back and forth for 10 seconds.
+   - Expected: the wallpaper keeps animating smoothly the whole time and after you let go, with no freeze.
+   - Result:

@@ -36,7 +36,8 @@ public static unsafe class MonitorEnumerator
                 info.rcMonitor.ToRectangle(),
                 dpi,
                 (info.dwFlags & User32.MONITORINFOF_PRIMARY) != 0,
-                RefreshRate(deviceName)));
+                RefreshRate(deviceName),
+                info.rcWork.ToRectangle()));
         }
         return monitors;
     }
